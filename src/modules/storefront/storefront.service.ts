@@ -1,0 +1,222 @@
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PrismaService } from '../../prisma/prisma.service';
+import { CreateStorefrontOrderDto } from './dto/create-order.dto';
+
+@Injectable()
+export class StorefrontService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /**
+   * تشخیص فروشگاه از روی host (ساب‌دامین یا دامین اختصاصی).
+   * فقط فروشگاه‌های ACTIVE را برمی‌گرداند.
+   */
+  async resolveTenant(host: string) {
+    const platformDomain =
+      this.config.get<string>('PLATFORM_DOMAIN') ?? 'platform.com';
+    const cleanHost = host.toLowerCase().split(':')[0];
+
+    let tenantId: string | null = null;
+
+    if (cleanHost.endsWith(`.${platformDomain}`)) {
+      const subdomain = cleanHost.slice(
+        0,
+        cleanHost.length - platformDomain.length - 1,
+      );
+      const tenant = await this.prisma.tenant.findFirst({
+        where: { subdomain, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      tenantId = tenant?.id ?? null;
+    } else {
+      const domain = await this.prisma.domain.findFirst({
+        where: { domain: cleanHost, status: 'VERIFIED' },
+        select: { tenantId: true, tenant: { select: { status: true } } },
+      });
+      if (domain?.tenant?.status === 'ACTIVE') tenantId = domain.tenantId;
+    }
+
+    if (!tenantId) throw new NotFoundException('فروشگاه پیدا نشد');
+    return tenantId;
+  }
+
+  /** اطلاعات فروشگاه + تنظیمات برای هدر/فوتر storefront */
+  async getStoreInfo(tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: {
+        id: true,
+        name: true,
+        subdomain: true,
+        logoUrl: true,
+        themeSettings: true,
+        settings: {
+          select: {
+            phone: true,
+            address: true,
+            description: true,
+            instagram: true,
+            telegram: true,
+            whatsapp: true,
+            metaTitle: true,
+            metaDescription: true,
+          },
+        },
+      },
+    });
+    if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
+    return tenant;
+  }
+
+  /** دسته‌بندی‌های فروشگاه */
+  getCategories(tenantId: string) {
+    return this.prisma.category.findMany({
+      where: { tenantId },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, slug: true, parentId: true },
+    });
+  }
+
+  /** لیست محصولات فعال (با فیلتر دسته و جستجو) */
+  listProducts(
+    tenantId: string,
+    params: { categorySlug?: string; search?: string },
+  ) {
+    return this.prisma.product.findMany({
+      where: {
+        tenantId,
+        status: 'ACTIVE',
+        ...(params.categorySlug
+          ? { category: { slug: params.categorySlug } }
+          : {}),
+        ...(params.search
+          ? { title: { contains: params.search, mode: 'insensitive' } }
+          : {}),
+      },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        price: true,
+        compareAtPrice: true,
+        stock: true,
+        images: {
+          orderBy: { sortOrder: 'asc' },
+          take: 1,
+          select: { url: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** جزئیات یک محصول با اسلاگ */
+  async getProduct(tenantId: string, slug: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { tenantId, slug, status: 'ACTIVE' },
+      include: {
+        images: { orderBy: { sortOrder: 'asc' } },
+        attributes: true,
+        category: { select: { name: true, slug: true } },
+        brand: { select: { name: true } },
+      },
+    });
+    if (!product) throw new NotFoundException('محصول پیدا نشد');
+    return product;
+  }
+
+  /**
+   * ثبت سفارش از سمت مشتری.
+   * قیمت‌ها از دیتابیس خوانده می‌شوند (نه از کلاینت) تا دستکاری ممکن نباشد.
+   */
+  async createOrder(tenantId: string, dto: CreateStorefrontOrderDto) {
+    if (!dto.items?.length) {
+      throw new BadRequestException('سبد خرید خالی است');
+    }
+
+    // محصولات را از DB بخوان و قیمت واقعی را محاسبه کن
+    const productIds = dto.items.map((i) => i.productId);
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: productIds }, tenantId, status: 'ACTIVE' },
+    });
+
+    const lineItems = dto.items.map((item) => {
+      const product = products.find((p) => p.id === item.productId);
+      if (!product) {
+        throw new BadRequestException(`محصول ${item.productId} یافت نشد`);
+      }
+      if (product.stock < item.quantity) {
+        throw new BadRequestException(
+          `موجودی محصول «${product.title}» کافی نیست`,
+        );
+      }
+      return {
+        productId: product.id,
+        quantity: item.quantity,
+        unitPrice: product.price,
+      };
+    });
+
+    const totalAmount = lineItems.reduce(
+      (sum, li) => sum + Number(li.unitPrice) * li.quantity,
+      0,
+    );
+
+    // مشتری: بر اساس شماره تلفن upsert
+    const customer = await this.prisma.customer.upsert({
+      where: { tenantId_phone: { tenantId, phone: dto.phone } },
+      create: {
+        tenantId,
+        phone: dto.phone,
+        fullName: dto.fullName,
+        address: dto.address ? { text: dto.address } : undefined,
+      },
+      update: {
+        fullName: dto.fullName,
+        address: dto.address ? { text: dto.address } : undefined,
+      },
+    });
+
+    // ساخت سفارش + اقلام در یک تراکنش، و کم‌کردن موجودی
+    const order = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.order.create({
+        data: {
+          tenantId,
+          customerId: customer.id,
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          totalAmount,
+          shippingAddress: dto.address ? { text: dto.address } : undefined,
+          notes: dto.notes,
+          items: {
+            create: lineItems.map((li) => ({
+              productId: li.productId,
+              quantity: li.quantity,
+              unitPrice: li.unitPrice,
+            })),
+          },
+        },
+        select: { id: true, orderNumber: true, totalAmount: true },
+      });
+
+      // کم‌کردن موجودی
+      for (const li of lineItems) {
+        await tx.product.update({
+          where: { id: li.productId },
+          data: { stock: { decrement: li.quantity } },
+        });
+      }
+
+      return created;
+    });
+
+    return order;
+  }
+}

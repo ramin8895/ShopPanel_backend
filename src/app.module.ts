@@ -1,0 +1,72 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ClsModule } from 'nestjs-cls';
+import { ScheduleModule } from '@nestjs/schedule';
+import { Request } from 'express';
+
+import configuration from './config/configuration';
+import { PrismaModule } from './prisma/prisma.module';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { RolesGuard } from './common/guards/roles.guard';
+
+import { AuthModule } from './modules/auth/auth.module';
+import { TenantsModule } from './modules/tenants/tenants.module';
+import { ProductsModule } from './modules/products/products.module';
+import { DomainsModule } from './modules/domains/domains.module';
+import { BrandsModule } from './modules/brands/brands.module';
+import { CategoriesModule } from './modules/categories/categories.module';
+import { OrdersModule } from './modules/orders/orders.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { SettingsModule } from './modules/settings/settings.module';
+import { UploadsModule } from './modules/uploads/uploads.module';
+import { IntegrationsModule } from './modules/integrations/integrations.module';
+import { FeedModule } from './modules/feed/feed.module';
+import { StorefrontModule } from './modules/storefront/storefront.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      load: [configuration],
+      envFilePath: '.env',
+    }),
+    // CLS برای نگه‌داری tenantId در طول lifecycle هر request.
+    // tenantId را همان لحظه‌ی ساخت context از هدر x-tenant-id می‌خوانیم،
+    // تا قطعاً قبل از هر کوئری Prisma آماده باشد.
+    ClsModule.forRoot({
+      global: true,
+      middleware: {
+        mount: true,
+        setup: (cls, req: Request) => {
+          const tenantId = req.headers['x-tenant-id'];
+          if (typeof tenantId === 'string' && tenantId.length > 0) {
+            cls.set('tenantId', tenantId);
+          }
+        },
+      },
+    }),
+    ScheduleModule.forRoot(),
+    PrismaModule,
+    AuthModule,
+    TenantsModule,
+    ProductsModule,
+    DomainsModule,
+    BrandsModule,
+    CategoriesModule,
+    OrdersModule,
+    AnalyticsModule,
+    SettingsModule,
+    UploadsModule,
+    IntegrationsModule,
+    FeedModule,
+    StorefrontModule,
+    // ماژول‌های بعدی: PlansModule, SubscriptionsModule, UsersModule (admin)
+  ],
+  providers: [
+    // JWT به‌صورت سراسری روی همه endpointها (مگر @Public)
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+  ],
+})
+export class AppModule {}

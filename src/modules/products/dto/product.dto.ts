@@ -1,0 +1,98 @@
+import {
+  IsArray,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class ProductImageDto {
+  @IsString()
+  url: string;
+
+  @IsOptional() @IsString() alt?: string;
+  @IsOptional() @IsInt() sortOrder?: number;
+}
+
+export class ProductAttributeDto {
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
+  @IsString()
+  @IsNotEmpty()
+  value: string;
+}
+
+export class CreateProductDto {
+  @IsString()
+  @IsNotEmpty()
+  title: string;
+
+  @IsString()
+  @IsNotEmpty()
+  slug: string;
+
+  @IsOptional() @IsString() sku?: string;
+  @IsOptional() @IsString() description?: string;
+
+  @IsNumber()
+  @Min(0)
+  price: number;
+
+  @IsOptional() @IsNumber() @Min(0) compareAtPrice?: number;
+  @IsOptional() @IsInt() @Min(0) stock?: number;
+  @IsOptional() @IsInt() @Min(0) weight?: number;
+  @IsOptional() @IsString() categoryId?: string;
+  @IsOptional() @IsString() brandId?: string;
+
+  @IsOptional()
+  @IsEnum(['ACTIVE', 'DRAFT', 'ARCHIVED'])
+  status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductImageDto)
+  images?: ProductImageDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductAttributeDto)
+  attributes?: ProductAttributeDto[];
+}
+
+export class UpdateProductDto {
+  @IsOptional() @IsString() title?: string;
+  @IsOptional() @IsString() slug?: string;
+  @IsOptional() @IsString() sku?: string;
+  @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsNumber() @Min(0) price?: number;
+  @IsOptional() @IsNumber() @Min(0) compareAtPrice?: number;
+  @IsOptional() @IsInt() @Min(0) stock?: number;
+  @IsOptional() @IsInt() @Min(0) weight?: number;
+  @IsOptional() @IsString() categoryId?: string;
+  @IsOptional() @IsString() brandId?: string;
+
+  @IsOptional()
+  @IsEnum(['ACTIVE', 'DRAFT', 'ARCHIVED'])
+  status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductImageDto)
+  images?: ProductImageDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductAttributeDto)
+  attributes?: ProductAttributeDto[];
+}

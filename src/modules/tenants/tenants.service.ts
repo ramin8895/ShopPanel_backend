@@ -1,0 +1,127 @@
+import {
+  Injectable,
+  ConflictException,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { CreateTenantDto, UpdateTenantDto } from './dto/tenant.dto';
+
+const RESERVED_SUBDOMAINS = new Set([
+  'www',
+  'api',
+  'admin',
+  'app',
+  'dashboard',
+  'mail',
+  'static',
+  'cdn',
+  'assets',
+  'verify',
+  'status',
+  'help',
+  'support',
+  'blog',
+]);
+
+@Injectable()
+export class TenantsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(ownerId: string, dto: CreateTenantDto) {
+    const subdomain = dto.subdomain.toLowerCase();
+
+    if (RESERVED_SUBDOMAINS.has(subdomain)) {
+      throw new BadRequestException('این ساب‌دامین رزرو شده است');
+    }
+
+    const existing = await this.prisma.tenant.findUnique({
+      where: { subdomain },
+    });
+    if (existing) {
+      throw new ConflictException('این ساب‌دامین قبلاً گرفته شده است');
+    }
+
+    return this.prisma.tenant.create({
+      data: {
+        ownerId,
+        name: dto.name,
+        subdomain,
+        status: 'PENDING',
+      },
+    });
+  }
+
+  /** فروشگاه‌های متعلق به یک کاربر */
+  findByOwner(ownerId: string) {
+    return this.prisma.tenant.findMany({
+      where: { ownerId },
+      include: { subscription: { include: { plan: true } }, domains: true },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async findOneForOwner(ownerId: string, tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      include: { subscription: { include: { plan: true } }, domains: true },
+    });
+    if (!tenant || tenant.ownerId !== ownerId) {
+      throw new NotFoundException('فروشگاه پیدا نشد');
+    }
+    return tenant;
+  }
+
+  async update(ownerId: string, tenantId: string, dto: UpdateTenantDto) {
+    await this.findOneForOwner(ownerId, tenantId);
+    return this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: dto,
+    });
+  }
+
+  /**
+   * resolve فروشگاه از روی host (برای storefront و middleware فرانت).
+   * این متد public است و فقط فروشگاه‌های فعال را برمی‌گرداند.
+   */
+  async resolveByHost(host: string, platformDomain: string) {
+    const cleanHost = host.toLowerCase().split(':')[0];
+
+    // حالت ساب‌دامین پلتفرم: myshop.platform.com
+    if (cleanHost.endsWith(`.${platformDomain}`)) {
+      const subdomain = cleanHost.slice(
+        0,
+        cleanHost.length - platformDomain.length - 1,
+      );
+      const tenant = await this.prisma.tenant.findFirst({
+        where: { subdomain, status: 'ACTIVE' },
+        select: this.publicTenantSelect(),
+      });
+      if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
+      return tenant;
+    }
+
+    // حالت دامین اختصاصی
+    const domain = await this.prisma.domain.findFirst({
+      where: { domain: cleanHost, status: 'VERIFIED' },
+      select: {
+        tenant: { select: this.publicTenantSelect() },
+      },
+    });
+    if (!domain?.tenant || domain.tenant.status !== 'ACTIVE') {
+      throw new NotFoundException('فروشگاه پیدا نشد');
+    }
+    return domain.tenant;
+  }
+
+  private publicTenantSelect() {
+    return {
+      id: true,
+      name: true,
+      subdomain: true,
+      logoUrl: true,
+      themeSettings: true,
+      status: true,
+    } as const;
+  }
+}

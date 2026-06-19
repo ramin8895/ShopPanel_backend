@@ -1,0 +1,112 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
+
+@Injectable()
+export class ProductsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // از this.prisma.scoped استفاده می‌کنیم تا tenantId خودکار اعمال شود.
+
+  async create(dto: CreateProductDto) {
+    const { images, attributes, ...rest } = dto;
+    return this.prisma.scoped.product.create({
+      data: {
+        ...rest,
+        stock: dto.stock ?? 0,
+        status: dto.status ?? 'ACTIVE',
+        images: images?.length
+          ? {
+              create: images.map((img, i) => ({
+                url: img.url,
+                alt: img.alt,
+                sortOrder: img.sortOrder ?? i,
+              })),
+            }
+          : undefined,
+        attributes: attributes?.length
+          ? {
+              create: attributes.map((a) => ({ name: a.name, value: a.value })),
+            }
+          : undefined,
+      } as any,
+      include: { images: true, attributes: true, category: true, brand: true },
+    });
+  }
+
+  findAll(params: { search?: string; categoryId?: string; brandId?: string }) {
+    return this.prisma.scoped.product.findMany({
+      where: {
+        ...(params.categoryId ? { categoryId: params.categoryId } : {}),
+        ...(params.brandId ? { brandId: params.brandId } : {}),
+        ...(params.search
+          ? { title: { contains: params.search, mode: 'insensitive' } }
+          : {}),
+      },
+      include: {
+        images: { orderBy: { sortOrder: 'asc' }, take: 1 },
+        category: true,
+        brand: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async findOne(id: string) {
+    const product = await this.prisma.scoped.product.findFirst({
+      where: { id },
+      include: {
+        images: { orderBy: { sortOrder: 'asc' } },
+        attributes: true,
+        category: true,
+        brand: true,
+      },
+    });
+    if (!product) throw new NotFoundException('محصول پیدا نشد');
+    return product;
+  }
+
+  async update(id: string, dto: UpdateProductDto) {
+    await this.findOne(id); // اطمینان از تعلق به همین tenant
+
+    const { images, attributes, ...rest } = dto;
+
+    // برای سادگی: اگر images/attributes آمد، قبلی‌ها را پاک و جایگزین کن
+    return this.prisma.scoped.product.update({
+      where: { id },
+      data: {
+        ...rest,
+        ...(images
+          ? {
+              images: {
+                deleteMany: {},
+                create: images.map((img, i) => ({
+                  url: img.url,
+                  alt: img.alt,
+                  sortOrder: img.sortOrder ?? i,
+                })),
+              },
+            }
+          : {}),
+        ...(attributes
+          ? {
+              attributes: {
+                deleteMany: {},
+                create: attributes.map((a) => ({
+                  name: a.name,
+                  value: a.value,
+                })),
+              },
+            }
+          : {}),
+      } as any,
+      include: { images: true, attributes: true, category: true, brand: true },
+    });
+  }
+
+  async remove(id: string) {
+    await this.findOne(id);
+    // images و attributes با onDelete: Cascade خودکار حذف می‌شوند
+    return this.prisma.scoped.product.delete({ where: { id } });
+  }
+}
