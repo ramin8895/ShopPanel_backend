@@ -17,6 +17,7 @@ import { DomainsModule } from './modules/domains/domains.module';
 import { BrandsModule } from './modules/brands/brands.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { OrdersModule } from './modules/orders/orders.module';
+import { CustomersModule } from './modules/customers/customers.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
@@ -55,6 +56,7 @@ import { StorefrontModule } from './modules/storefront/storefront.module';
     BrandsModule,
     CategoriesModule,
     OrdersModule,
+    CustomersModule,
     AnalyticsModule,
     SettingsModule,
     UploadsModule,
