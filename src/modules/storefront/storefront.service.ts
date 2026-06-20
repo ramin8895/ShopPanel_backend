@@ -91,11 +91,39 @@ export class StorefrontService {
     });
   }
 
-  /** لیست محصولات فعال (با فیلتر دسته و جستجو) */
+  /** برندهای فروشگاه (برای فیلتر) */
+  getBrands(tenantId: string) {
+    return this.prisma.brand.findMany({
+      where: { tenantId },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, slug: true },
+    });
+  }
+
+  /** لیست محصولات فعال با فیلتر و مرتب‌سازی */
   listProducts(
     tenantId: string,
-    params: { categorySlug?: string; search?: string },
+    params: {
+      categorySlug?: string;
+      search?: string;
+      brandSlug?: string;
+      minPrice?: number;
+      maxPrice?: number;
+      inStock?: boolean;
+      sort?: 'newest' | 'price_asc' | 'price_desc';
+    },
   ) {
+    const priceFilter: { gte?: number; lte?: number } = {};
+    if (params.minPrice != null) priceFilter.gte = params.minPrice;
+    if (params.maxPrice != null) priceFilter.lte = params.maxPrice;
+
+    const orderBy =
+      params.sort === 'price_asc'
+        ? { price: 'asc' as const }
+        : params.sort === 'price_desc'
+          ? { price: 'desc' as const }
+          : { createdAt: 'desc' as const };
+
     return this.prisma.product.findMany({
       where: {
         tenantId,
@@ -103,9 +131,12 @@ export class StorefrontService {
         ...(params.categorySlug
           ? { category: { slug: params.categorySlug } }
           : {}),
+        ...(params.brandSlug ? { brand: { slug: params.brandSlug } } : {}),
         ...(params.search
           ? { title: { contains: params.search, mode: 'insensitive' } }
           : {}),
+        ...(Object.keys(priceFilter).length ? { price: priceFilter } : {}),
+        ...(params.inStock ? { stock: { gt: 0 } } : {}),
       },
       select: {
         id: true,
@@ -120,7 +151,7 @@ export class StorefrontService {
           select: { url: true },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy,
     });
   }
 

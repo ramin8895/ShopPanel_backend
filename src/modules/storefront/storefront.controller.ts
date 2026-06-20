@@ -90,14 +90,33 @@ export class StorefrontController {
     return this.storefront.getCategories(tenantId);
   }
 
+  @Get('brands')
+  async brands(@Headers('x-store-host') host: string) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getBrands(tenantId);
+  }
+
   @Get('products')
   async products(
     @Headers('x-store-host') host: string,
     @Query('category') categorySlug?: string,
     @Query('search') search?: string,
+    @Query('brand') brandSlug?: string,
+    @Query('minPrice') minPrice?: string,
+    @Query('maxPrice') maxPrice?: string,
+    @Query('inStock') inStock?: string,
+    @Query('sort') sort?: 'newest' | 'price_asc' | 'price_desc',
   ) {
     const tenantId = await this.tenantFromHost(host);
-    return this.storefront.listProducts(tenantId, { categorySlug, search });
+    return this.storefront.listProducts(tenantId, {
+      categorySlug,
+      search,
+      brandSlug,
+      minPrice: minPrice ? Number(minPrice) : undefined,
+      maxPrice: maxPrice ? Number(maxPrice) : undefined,
+      inStock: inStock === 'true',
+      sort,
+    });
   }
 
   @Get('products/:slug')
