@@ -63,6 +63,15 @@ export class StorefrontController {
     return this.customerAuth.me(tenantId, auth);
   }
 
+  @Get('my-orders')
+  async myOrders(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.customerAuth.getMyOrders(tenantId, auth);
+  }
+
   @Get('info')
   async info(@Headers('x-store-host') host: string) {
     const tenantId = await this.tenantFromHost(host);

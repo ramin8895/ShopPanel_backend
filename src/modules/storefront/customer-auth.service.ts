@@ -68,8 +68,8 @@ export class CustomerAuthService {
     return this.buildAuthResponse(customer);
   }
 
-  /** اعتبارسنجی توکن مشتری از هدر Authorization و بازگرداندن پروفایل */
-  async me(tenantId: string, authHeader?: string) {
+  /** شناسه‌ی مشتری را از توکن استخراج و اعتبارسنجی می‌کند */
+  resolveCustomerId(tenantId: string, authHeader?: string): string {
     const token = authHeader?.startsWith('Bearer ')
       ? authHeader.slice(7)
       : null;
@@ -85,13 +85,42 @@ export class CustomerAuthService {
     if (payload.typ !== 'customer' || payload.tenantId !== tenantId) {
       throw new UnauthorizedException();
     }
+    return payload.sub;
+  }
 
+  /** اعتبارسنجی توکن مشتری از هدر Authorization و بازگرداندن پروفایل */
+  async me(tenantId: string, authHeader?: string) {
+    const id = this.resolveCustomerId(tenantId, authHeader);
     const customer = await this.prisma.customer.findFirst({
-      where: { id: payload.sub, tenantId },
+      where: { id, tenantId },
       select: { id: true, phone: true, fullName: true, email: true },
     });
     if (!customer) throw new UnauthorizedException();
     return customer;
+  }
+
+  /** سفارش‌های مشتری لاگین‌کرده */
+  async getMyOrders(tenantId: string, authHeader?: string) {
+    const customerId = this.resolveCustomerId(tenantId, authHeader);
+    return this.prisma.order.findMany({
+      where: { tenantId, customerId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        totalAmount: true,
+        createdAt: true,
+        items: {
+          select: {
+            id: true,
+            quantity: true,
+            unitPrice: true,
+            product: { select: { title: true, slug: true } },
+          },
+        },
+      },
+    });
   }
 
   private buildAuthResponse(customer: {
