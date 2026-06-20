@@ -256,14 +256,15 @@ model ProductAttribute {
 }
 
 model Customer {
-  id        String   @id @default(uuid())
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id])
-  fullName  String?
-  phone     String
-  email     String?
-  address   Json?
-  createdAt DateTime @default(now())
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id])
+  fullName     String?
+  phone        String
+  email        String?
+  passwordHash String? // برای حساب مشتری (اختیاری؛ مشتری‌های ساخته‌شده در تسویه رمز ندارند)
+  address      Json?
+  createdAt    DateTime @default(now())
 
   orders Order[]
 

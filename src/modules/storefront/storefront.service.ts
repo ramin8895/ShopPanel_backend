@@ -80,7 +80,14 @@ export class StorefrontService {
     return this.prisma.category.findMany({
       where: { tenantId },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-      select: { id: true, name: true, slug: true, parentId: true },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        parentId: true,
+        imageUrl: true,
+        _count: { select: { products: true } },
+      },
     });
   }
 
@@ -115,6 +122,60 @@ export class StorefrontService {
       },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  /** انتخاب فیلدهای کارت محصول (مشترک) */
+  private static productCardSelect = {
+    id: true,
+    title: true,
+    slug: true,
+    price: true,
+    compareAtPrice: true,
+    stock: true,
+    images: {
+      orderBy: { sortOrder: 'asc' as const },
+      take: 1,
+      select: { url: true },
+    },
+  };
+
+  /**
+   * داده‌ی تجمیعی صفحه‌ی اصلی در یک درخواست:
+   * دسته‌بندی‌های اصلی (با عکس و تعداد محصول)، محصولات تخفیف‌دار، و جدیدترین‌ها.
+   */
+  async getHome(tenantId: string) {
+    const [categories, discountCandidates, newest] = await Promise.all([
+      this.prisma.category.findMany({
+        where: { tenantId, parentId: null },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          imageUrl: true,
+          _count: { select: { products: true } },
+        },
+      }),
+      // محصولاتی که compareAtPrice دارند؛ مقایسه‌ی دو ستون در JS انجام می‌شود
+      this.prisma.product.findMany({
+        where: { tenantId, status: 'ACTIVE', compareAtPrice: { not: null } },
+        select: StorefrontService.productCardSelect,
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+      this.prisma.product.findMany({
+        where: { tenantId, status: 'ACTIVE' },
+        select: StorefrontService.productCardSelect,
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+      }),
+    ]);
+
+    const discounted = discountCandidates
+      .filter((p) => Number(p.compareAtPrice) > Number(p.price))
+      .slice(0, 10);
+
+    return { categories, discounted, newest };
   }
 
   /** جزئیات یک محصول با اسلاگ */

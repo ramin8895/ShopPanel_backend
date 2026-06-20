@@ -1,0 +1,120 @@
+import {
+  Injectable,
+  ConflictException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcrypt';
+import { PrismaService } from '../../prisma/prisma.service';
+import { CustomerLoginDto, CustomerRegisterDto } from './dto/customer-auth.dto';
+
+export interface CustomerJwtPayload {
+  sub: string;
+  tenantId: string;
+  phone: string;
+  typ: 'customer';
+}
+
+@Injectable()
+export class CustomerAuthService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+  ) {}
+
+  async register(tenantId: string, dto: CustomerRegisterDto) {
+    const existing = await this.prisma.customer.findUnique({
+      where: { tenantId_phone: { tenantId, phone: dto.phone } },
+    });
+
+    if (existing?.passwordHash) {
+      throw new ConflictException('این شماره قبلاً ثبت‌نام کرده است');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+
+    // اگر مشتری از قبل (در تسویه) ساخته شده، رمز را روی همان ست کن
+    const customer = existing
+      ? await this.prisma.customer.update({
+          where: { id: existing.id },
+          data: { passwordHash, fullName: dto.fullName ?? existing.fullName },
+        })
+      : await this.prisma.customer.create({
+          data: {
+            tenantId,
+            phone: dto.phone,
+            fullName: dto.fullName,
+            passwordHash,
+          },
+        });
+
+    return this.buildAuthResponse(customer);
+  }
+
+  async login(tenantId: string, dto: CustomerLoginDto) {
+    const customer = await this.prisma.customer.findUnique({
+      where: { tenantId_phone: { tenantId, phone: dto.phone } },
+    });
+
+    if (!customer?.passwordHash) {
+      throw new UnauthorizedException('شماره یا رمز عبور اشتباه است');
+    }
+
+    const valid = await bcrypt.compare(dto.password, customer.passwordHash);
+    if (!valid) {
+      throw new UnauthorizedException('شماره یا رمز عبور اشتباه است');
+    }
+
+    return this.buildAuthResponse(customer);
+  }
+
+  /** اعتبارسنجی توکن مشتری از هدر Authorization و بازگرداندن پروفایل */
+  async me(tenantId: string, authHeader?: string) {
+    const token = authHeader?.startsWith('Bearer ')
+      ? authHeader.slice(7)
+      : null;
+    if (!token) throw new UnauthorizedException();
+
+    let payload: CustomerJwtPayload;
+    try {
+      payload = this.jwt.verify<CustomerJwtPayload>(token);
+    } catch {
+      throw new UnauthorizedException();
+    }
+
+    if (payload.typ !== 'customer' || payload.tenantId !== tenantId) {
+      throw new UnauthorizedException();
+    }
+
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: payload.sub, tenantId },
+      select: { id: true, phone: true, fullName: true, email: true },
+    });
+    if (!customer) throw new UnauthorizedException();
+    return customer;
+  }
+
+  private buildAuthResponse(customer: {
+    id: string;
+    tenantId: string;
+    phone: string;
+    fullName: string | null;
+    email: string | null;
+  }) {
+    const payload: CustomerJwtPayload = {
+      sub: customer.id,
+      tenantId: customer.tenantId,
+      phone: customer.phone,
+      typ: 'customer',
+    };
+    return {
+      accessToken: this.jwt.sign(payload),
+      customer: {
+        id: customer.id,
+        phone: customer.phone,
+        fullName: customer.fullName,
+        email: customer.email,
+      },
+    };
+  }
+}

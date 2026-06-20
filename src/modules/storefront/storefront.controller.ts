@@ -9,7 +9,12 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { StorefrontService } from './storefront.service';
+import { CustomerAuthService } from './customer-auth.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
+import {
+  CustomerLoginDto,
+  CustomerRegisterDto,
+} from './dto/customer-auth.dto';
 import { Public } from '../../common/decorators/auth.decorators';
 
 /**
@@ -20,17 +25,54 @@ import { Public } from '../../common/decorators/auth.decorators';
 @Public()
 @Controller('storefront')
 export class StorefrontController {
-  constructor(private readonly storefront: StorefrontService) {}
+  constructor(
+    private readonly storefront: StorefrontService,
+    private readonly customerAuth: CustomerAuthService,
+  ) {}
 
   private async tenantFromHost(host?: string): Promise<string> {
     if (!host) throw new BadRequestException('store host missing');
     return this.storefront.resolveTenant(host);
   }
 
+  // ───────────── احراز هویت مشتری ─────────────
+  @Post('auth/register')
+  async register(
+    @Headers('x-store-host') host: string,
+    @Body() dto: CustomerRegisterDto,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.customerAuth.register(tenantId, dto);
+  }
+
+  @Post('auth/login')
+  async customerLogin(
+    @Headers('x-store-host') host: string,
+    @Body() dto: CustomerLoginDto,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.customerAuth.login(tenantId, dto);
+  }
+
+  @Get('auth/me')
+  async customerMe(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.customerAuth.me(tenantId, auth);
+  }
+
   @Get('info')
   async info(@Headers('x-store-host') host: string) {
     const tenantId = await this.tenantFromHost(host);
     return this.storefront.getStoreInfo(tenantId);
+  }
+
+  @Get('home')
+  async home(@Headers('x-store-host') host: string) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getHome(tenantId);
   }
 
   @Get('categories')
