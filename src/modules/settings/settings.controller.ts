@@ -11,7 +11,7 @@ import {
   CurrentUser,
   AuthUser,
 } from '../../common/decorators/current-user.decorator';
-import { IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsOptional, IsString } from 'class-validator';
 
 class UpdateSettingsDto {
   @IsOptional() @IsString() phone?: string;
@@ -29,6 +29,13 @@ class UpdateProfileDto {
   @IsOptional() @IsString() phone?: string;
 }
 
+class UpdatePaymentDto {
+  @IsOptional() @IsString() gateway?: string;
+  @IsOptional() @IsString() merchantId?: string;
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  @IsOptional() @IsBoolean() testMode?: boolean;
+}
+
 @Controller()
 export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}
@@ -44,6 +51,19 @@ export class SettingsController {
   @Patch('settings/store')
   updateStore(@Body() dto: UpdateSettingsDto) {
     return this.settingsService.updateSettings(dto);
+  }
+
+  // تنظیمات درگاه پرداخت (نیاز به tenant)
+  @UseGuards(TenantOwnershipGuard)
+  @Get('settings/payment')
+  getPayment() {
+    return this.settingsService.getPayment();
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @Patch('settings/payment')
+  updatePayment(@Body() dto: UpdatePaymentDto) {
+    return this.settingsService.updatePayment(dto);
   }
 
   // پروفایل نیاز به tenant ندارد، فقط کاربر لاگین‌شده

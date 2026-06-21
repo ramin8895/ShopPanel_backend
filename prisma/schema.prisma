@@ -116,6 +116,7 @@ model Tenant {
   settings     StoreSettings?
   integrations Integration[]
   visits       StorefrontVisit[]
+  paymentSetting PaymentSetting?
 
   @@index([ownerId])
 }
@@ -284,6 +285,9 @@ model Order {
   totalAmount     Decimal       @db.Decimal(12, 0)
   shippingAddress Json?
   notes           String?
+  paymentGateway  String? // درگاهی که برای این سفارش استفاده شد
+  paymentAuthority String? // شناسه‌ی تراکنش درگاه (authority زرین‌پال)
+  paymentRefId    String? // کد رهگیری پس از پرداخت موفق
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -291,6 +295,7 @@ model Order {
 
   @@index([tenantId])
   @@index([customerId])
+  @@index([paymentAuthority])
 }
 
 enum OrderStatus {
@@ -331,6 +336,18 @@ model StoreSettings {
   metaTitle       String?
   metaDescription String?
   updatedAt       DateTime @updatedAt
+}
+
+// تنظیمات درگاه پرداخت هر فروشگاه (قابل‌گسترش به چند درگاه)
+model PaymentSetting {
+  id         String   @id @default(uuid())
+  tenantId   String   @unique
+  tenant     Tenant   @relation(fields: [tenantId], references: [id])
+  gateway    String   @default("ZARINPAL") // ZARINPAL | ... (قابل‌افزایش)
+  merchantId String? // مرچنت‌کد درگاه
+  enabled    Boolean  @default(false) // پرداخت آنلاین فعال است؟
+  testMode   Boolean  @default(true) // حالت تست (بدون پول واقعی)
+  updatedAt  DateTime @updatedAt
 }
 
 model StorefrontVisit {

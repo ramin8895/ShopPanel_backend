@@ -6,10 +6,13 @@ import {
   Param,
   Post,
   Query,
+  Res,
   BadRequestException,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { StorefrontService } from './storefront.service';
 import { CustomerAuthService } from './customer-auth.service';
+import { PaymentsService } from '../payments/payments.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import {
   CustomerLoginDto,
@@ -28,6 +31,7 @@ export class StorefrontController {
   constructor(
     private readonly storefront: StorefrontService,
     private readonly customerAuth: CustomerAuthService,
+    private readonly payments: PaymentsService,
   ) {}
 
   private async tenantFromHost(host?: string): Promise<string> {
@@ -134,6 +138,35 @@ export class StorefrontController {
     @Body() dto: CreateStorefrontOrderDto,
   ) {
     const tenantId = await this.tenantFromHost(host);
-    return this.storefront.createOrder(tenantId, dto);
+    const order = await this.storefront.createOrder(tenantId, dto);
+    // اگر فروشگاه پرداخت آنلاین فعال دارد، لینک پرداخت هم برمی‌گردد
+    const pay = await this.payments.createForOrder(tenantId, order, dto.phone);
+    return { ...order, paymentUrl: pay?.paymentUrl ?? null };
+  }
+
+  // ───────────── پرداخت ─────────────
+
+  /** صفحه‌ی شبیه‌سازی پرداخت (فقط حالت تست) */
+  @Get('payment/mock')
+  paymentMock(@Query('orderId') orderId: string, @Res() res: Response) {
+    res.type('html').send(this.payments.mockPageHtml(orderId));
+  }
+
+  /** بازگشت از درگاه: تأیید پرداخت و هدایت مشتری به صفحه‌ی نتیجه */
+  @Get('payment/verify')
+  async paymentVerify(
+    @Query('orderId') orderId: string,
+    @Query('Authority') authority: string,
+    @Query('Status') status: string,
+    @Res() res: Response,
+  ) {
+    const result = await this.payments.verifyOrder(orderId, authority, status);
+    const base = await this.payments.storeBaseUrl(result.order.tenantId);
+    const params = new URLSearchParams({
+      order: String(result.order.orderNumber),
+      status: result.ok ? 'ok' : 'failed',
+    });
+    if (result.order.paymentRefId) params.set('ref', result.order.paymentRefId);
+    res.redirect(`${base}/payment/result?${params.toString()}`);
   }
 }

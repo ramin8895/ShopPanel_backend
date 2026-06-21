@@ -27,6 +27,31 @@ export class SettingsService {
     });
   }
 
+  /** تنظیمات درگاه پرداخت فروشگاه (upsert) */
+  async getPayment() {
+    const tenantId = this.cls.get<string>('tenantId');
+    const existing = await this.prisma.paymentSetting.findUnique({
+      where: { tenantId },
+    });
+    return (
+      existing ?? { tenantId, gateway: 'ZARINPAL', enabled: false, testMode: true }
+    );
+  }
+
+  async updatePayment(data: {
+    gateway?: string;
+    merchantId?: string;
+    enabled?: boolean;
+    testMode?: boolean;
+  }) {
+    const tenantId = this.cls.get<string>('tenantId');
+    return this.prisma.paymentSetting.upsert({
+      where: { tenantId },
+      create: { tenantId, ...data },
+      update: data,
+    });
+  }
+
   /** پروفایل کاربر */
   getProfile(userId: string) {
     return this.prisma.user.findUnique({

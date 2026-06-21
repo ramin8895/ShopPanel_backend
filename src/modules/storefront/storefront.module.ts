@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { StorefrontService } from './storefront.service';
 import { StorefrontController } from './storefront.controller';
 import { CustomerAuthService } from './customer-auth.service';
+import { PaymentsService } from '../payments/payments.service';
 
 @Module({
   imports: [
@@ -17,6 +18,6 @@ import { CustomerAuthService } from './customer-auth.service';
     }),
   ],
   controllers: [StorefrontController],
-  providers: [StorefrontService, CustomerAuthService],
+  providers: [StorefrontService, CustomerAuthService, PaymentsService],
 })
 export class StorefrontModule {}
