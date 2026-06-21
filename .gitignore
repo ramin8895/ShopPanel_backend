@@ -3,5 +3,5 @@ dist/
 .env
 *.log
 .DS_Store
-uploads/
+/uploads/
 prisma/migrations/dev.db*
