@@ -1,42 +1,65 @@
 #!/usr/bin/env bash
-# Build و راه‌اندازی/به‌روزرسانی هر سه سرویس.
-# اجرا از هر جا:  bash deploy.sh
-# پیش‌نیاز: setup-server.sh اجرا شده، سه ریپو کلون شده، فایل‌های env گذاشته شده‌اند.
+#
+# deploy.sh — به‌روزرسانی کامل calendro.ir روی سرور
+# هر سه اپ را به آخرین نسخه می‌برد: pull → install → (بک‌اند: migrate) → build → restart
+#
+# اجرا روی سرور:  bash deploy/scripts/deploy.sh
+#
+# نکته: کل بدنه داخل تابع main() است تا اگر همین فایل هنگام اجرا با git
+# به‌روز شد (چون قبلاً کامل در حافظه parse شده) بدون خطا ادامه دهد.
+
 set -euo pipefail
 
-BASE=/var/www/calendro
-API="$BASE/saas-store-backend"
-PANEL="$BASE/saas-store-frontend"
-STORE="$BASE/storefront-step1"
+# مسیر و نام واقعی پوشه‌ها (در صورت نیاز با env override کن)
+BASE="${CALENDRO_BASE:-/var/www/calendro}"
+BACKEND_DIR="${BACKEND_DIR:-$BASE/ShopPanel_backend}"
+PANEL_DIR="${PANEL_DIR:-$BASE/ShopPanel}"
+STOREFRONT_DIR="${STOREFRONT_DIR:-$BASE/ShopPanel_storefront}"
+BRANCH="${BRANCH:-main}"
 
-echo "==> بک‌اند: pull + install + migrate + build"
-cd "$API"
-git pull --ff-only || true
-npm ci
-npx prisma generate
-npx prisma migrate deploy
-# داده‌های اولیه (پلن‌ها + سوپرادمین) — فقط بار اول لازم است، idempotent
-npm run prisma:seed || true
-npm run build
+# به‌روزرسانی امن یک ریپو به آخرین origin/$BRANCH
+#  - uploadهای untracked (که قبلاً اشتباهی ignore شده بودند) پاک می‌شوند تا با
+#    نسخه‌ی tracked تداخل نکنند.
+#  - .env و node_modules و پوشه‌ی uploads/ runtime چون ignore هستند دست نمی‌خورند.
+update_repo() {
+  local dir="$1"
+  echo ">>> git update: $dir"
+  cd "$dir"
+  git fetch origin "$BRANCH"
+  git clean -fd src/modules/uploads >/dev/null 2>&1 || true
+  git reset --hard "origin/$BRANCH"
+}
 
-echo "==> پنل: pull + install + build"
-cd "$PANEL"
-git pull --ff-only || true
-npm ci
-npm run build
+main() {
+  echo "================ BACKEND ================"
+  update_repo "$BACKEND_DIR"
+  cd "$BACKEND_DIR"
+  npm install                 # npm ci به‌خاطر ناهماهنگی lock کار نمی‌کند
+  npx prisma migrate deploy   # مهاجرت‌های جدید (مثل درگاه پرداخت)
+  npx prisma generate
+  npm run build
+  # داده‌ی اولیه فقط بار اول لازم است (idempotent):  npm run prisma:seed
 
-echo "==> استورفرانت: pull + install + build"
-cd "$STORE"
-git pull --ff-only || true
-npm ci
-npm run build
+  echo "================ PANEL ================"
+  update_repo "$PANEL_DIR"
+  cd "$PANEL_DIR"
+  npm install
+  npm run build
 
-echo "==> PM2"
-cd "$API"
-pm2 startOrReload deploy/ecosystem.config.js
-pm2 save
+  echo "================ STOREFRONT ================"
+  update_repo "$STOREFRONT_DIR"
+  cd "$STOREFRONT_DIR"
+  npm install
+  npm run build
 
-echo "==> Nginx reload"
-nginx -t && systemctl reload nginx
+  echo "================ RESTART (PM2) ================"
+  # سرویس‌ها از قبل ثبت شده‌اند؛ فقط ری‌استارت تا build جدید بالا بیاید
+  pm2 restart all --update-env
+  pm2 save
+  pm2 status
 
-echo "✅ deploy کامل شد."
+  echo ""
+  echo "✅ deploy کامل شد."
+}
+
+main "$@"
