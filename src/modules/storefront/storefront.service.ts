@@ -175,7 +175,19 @@ export class StorefrontService {
    * دسته‌بندی‌های اصلی (با عکس و تعداد محصول)، محصولات تخفیف‌دار، و جدیدترین‌ها.
    */
   async getHome(tenantId: string) {
-    const [categories, discountCandidates, newest] = await Promise.all([
+    const [slides, categories, discountCandidates, newest] = await Promise.all([
+      this.prisma.slide.findMany({
+        where: { tenantId, isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+        select: {
+          id: true,
+          imageUrl: true,
+          title: true,
+          subtitle: true,
+          link: true,
+          ctaText: true,
+        },
+      }),
       this.prisma.category.findMany({
         where: { tenantId, parentId: null },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -206,10 +218,10 @@ export class StorefrontService {
       .filter((p) => Number(p.compareAtPrice) > Number(p.price))
       .slice(0, 10);
 
-    return { categories, discounted, newest };
+    return { slides, categories, discounted, newest };
   }
 
-  /** جزئیات یک محصول با اسلاگ */
+  /** جزئیات یک محصول با اسلاگ (به‌همراه خلاصه‌ی امتیاز) */
   async getProduct(tenantId: string, slug: string) {
     const product = await this.prisma.product.findFirst({
       where: { tenantId, slug, status: 'ACTIVE' },
@@ -221,7 +233,93 @@ export class StorefrontService {
       },
     });
     if (!product) throw new NotFoundException('محصول پیدا نشد');
-    return product;
+
+    const rating = await this.prisma.review.aggregate({
+      where: { productId: product.id, status: 'APPROVED' },
+      _avg: { rating: true },
+      _count: { rating: true },
+    });
+
+    return {
+      ...product,
+      ratingAvg: rating._avg.rating ?? 0,
+      ratingCount: rating._count.rating,
+    };
+  }
+
+  /** نظرات تأییدشده‌ی یک محصول + خلاصه‌ی امتیاز */
+  async getProductReviews(tenantId: string, slug: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { tenantId, slug },
+      select: { id: true },
+    });
+    if (!product) throw new NotFoundException('محصول پیدا نشد');
+
+    const [reviews, agg] = await Promise.all([
+      this.prisma.review.findMany({
+        where: { productId: product.id, status: 'APPROVED' },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          rating: true,
+          comment: true,
+          createdAt: true,
+          customer: { select: { fullName: true } },
+        },
+      }),
+      this.prisma.review.aggregate({
+        where: { productId: product.id, status: 'APPROVED' },
+        _avg: { rating: true },
+        _count: { rating: true },
+      }),
+    ]);
+
+    return {
+      items: reviews.map((r) => ({
+        id: r.id,
+        rating: r.rating,
+        comment: r.comment,
+        createdAt: r.createdAt,
+        authorName: r.customer.fullName ?? 'کاربر',
+      })),
+      ratingAvg: agg._avg.rating ?? 0,
+      ratingCount: agg._count.rating,
+    };
+  }
+
+  /**
+   * ثبت/به‌روزرسانی نظر مشتری برای یک محصول.
+   * هر مشتری برای هر محصول فقط یک نظر دارد (upsert).
+   */
+  async createReview(
+    tenantId: string,
+    customerId: string,
+    slug: string,
+    dto: { rating: number; comment?: string },
+  ) {
+    const product = await this.prisma.product.findFirst({
+      where: { tenantId, slug, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!product) throw new NotFoundException('محصول پیدا نشد');
+
+    return this.prisma.review.upsert({
+      where: {
+        productId_customerId: { productId: product.id, customerId },
+      },
+      create: {
+        tenantId,
+        productId: product.id,
+        customerId,
+        rating: dto.rating,
+        comment: dto.comment?.trim() || null,
+      },
+      update: {
+        rating: dto.rating,
+        comment: dto.comment?.trim() || null,
+      },
+      select: { id: true, rating: true, comment: true, createdAt: true },
+    });
   }
 
   /**

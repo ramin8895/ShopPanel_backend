@@ -39,6 +39,7 @@ export class CreateProductDto {
   slug: string;
 
   @IsOptional() @IsString() sku?: string;
+  @IsOptional() @IsString() shortDescription?: string;
   @IsOptional() @IsString() description?: string;
 
   @IsNumber()
@@ -72,6 +73,7 @@ export class UpdateProductDto {
   @IsOptional() @IsString() title?: string;
   @IsOptional() @IsString() slug?: string;
   @IsOptional() @IsString() sku?: string;
+  @IsOptional() @IsString() shortDescription?: string;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsNumber() @Min(0) price?: number;
   @IsOptional() @IsNumber() @Min(0) compareAtPrice?: number;

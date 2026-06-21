@@ -16,6 +16,7 @@ const TENANT_MODELS = new Set([
   'StorefrontVisit',
   'Integration',
   'Domain',
+  'Slide',
 ]);
 
 @Injectable()

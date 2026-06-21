@@ -117,6 +117,8 @@ model Tenant {
   integrations Integration[]
   visits       StorefrontVisit[]
   paymentSetting PaymentSetting?
+  reviews      Review[]
+  slides       Slide[]
 
   @@index([ownerId])
 }
@@ -206,10 +208,11 @@ model Product {
   brandId    String?
   brand      Brand?    @relation(fields: [brandId], references: [id])
 
-  title          String
-  slug           String
-  sku            String?
-  description    String?
+  title            String
+  slug             String
+  sku              String?
+  shortDescription String? // توضیح کوتاه (بالای صفحه)
+  description      String? // توضیح بلند (تب توضیحات)
   price          Decimal       @db.Decimal(12, 0)
   compareAtPrice Decimal?      @db.Decimal(12, 0)
   stock          Int           @default(0)
@@ -222,6 +225,7 @@ model Product {
   images     ProductImage[]
   attributes ProductAttribute[]
   orderItems OrderItem[]
+  reviews    Review[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -256,6 +260,52 @@ model ProductAttribute {
   @@index([productId])
 }
 
+model Review {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id])
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  rating    Int // امتیاز ۱ تا ۵
+  comment   String? // متن نظر
+  status    ReviewStatus @default(APPROVED)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  // هر مشتری برای هر محصول فقط یک نظر
+  @@unique([productId, customerId])
+  @@index([tenantId])
+  @@index([productId])
+  @@index([customerId])
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// اسلایدهای صفحه‌ی اصلی فروشگاه (قابل تعریف توسط فروشنده)
+model Slide {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  imageUrl  String // تصویر اسلاید
+  title     String? // عنوان روی اسلاید
+  subtitle  String? // زیرعنوان
+  link      String? // مقصد دکمه/کلیک (مثلا /product/abc یا https://...)
+  ctaText   String? // متن دکمه
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
 model Customer {
   id           String   @id @default(uuid())
   tenantId     String
@@ -267,7 +317,8 @@ model Customer {
   address      Json?
   createdAt    DateTime @default(now())
 
-  orders Order[]
+  orders  Order[]
+  reviews Review[]
 
   @@unique([tenantId, phone])
   @@index([tenantId])

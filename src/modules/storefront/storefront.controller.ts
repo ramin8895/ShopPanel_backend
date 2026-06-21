@@ -14,6 +14,7 @@ import { StorefrontService } from './storefront.service';
 import { CustomerAuthService } from './customer-auth.service';
 import { PaymentsService } from '../payments/payments.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
+import { CreateReviewDto } from './dto/create-review.dto';
 import {
   CustomerLoginDto,
   CustomerRegisterDto,
@@ -130,6 +131,31 @@ export class StorefrontController {
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.storefront.getProduct(tenantId, slug);
+  }
+
+  // ───────────── نظرات محصول ─────────────
+
+  /** نظرات تأییدشده‌ی یک محصول (عمومی) */
+  @Get('products/:slug/reviews')
+  async productReviews(
+    @Headers('x-store-host') host: string,
+    @Param('slug') slug: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getProductReviews(tenantId, slug);
+  }
+
+  /** ثبت نظر (فقط مشتری وارد‌شده) */
+  @Post('products/:slug/reviews')
+  async createReview(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Param('slug') slug: string,
+    @Body() dto: CreateReviewDto,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.storefront.createReview(tenantId, customerId, slug, dto);
   }
 
   @Post('orders')

@@ -15,6 +15,7 @@ import { TenantsModule } from './modules/tenants/tenants.module';
 import { ProductsModule } from './modules/products/products.module';
 import { DomainsModule } from './modules/domains/domains.module';
 import { BrandsModule } from './modules/brands/brands.module';
+import { SlidesModule } from './modules/slides/slides.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { CustomersModule } from './modules/customers/customers.module';
@@ -54,6 +55,7 @@ import { StorefrontModule } from './modules/storefront/storefront.module';
     ProductsModule,
     DomainsModule,
     BrandsModule,
+    SlidesModule,
     CategoriesModule,
     OrdersModule,
     CustomersModule,
