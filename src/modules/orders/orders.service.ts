@@ -28,11 +28,37 @@ export class OrdersService {
     return order;
   }
 
-  async updateStatus(id: string, status: string) {
-    await this.findOne(id);
-    return this.prisma.scoped.order.update({
-      where: { id },
-      data: { status: status as any },
-    });
+  async update(id: string, dto: { status?: string; trackingCode?: string }) {
+    const order = await this.findOne(id);
+
+    const data: { status?: any; trackingCode?: string } = {};
+    if (dto.trackingCode !== undefined) data.trackingCode = dto.trackingCode;
+
+    const cancelling =
+      dto.status === 'CANCELLED' && order.status !== 'CANCELLED';
+
+    // لغو سفارش: اگر موجودی قبلاً کسر شده بود، برگردان
+    if (cancelling && order.stockApplied) {
+      return this.prisma.$transaction(async (tx) => {
+        for (const it of order.items) {
+          await tx.product.update({
+            where: { id: it.productId },
+            data: { stock: { increment: it.quantity } },
+          });
+        }
+        return tx.order.update({
+          where: { id },
+          data: { ...data, status: 'CANCELLED', stockApplied: false },
+        });
+      });
+    }
+
+    if (dto.status) data.status = dto.status;
+    return this.prisma.scoped.order.update({ where: { id }, data });
+  }
+
+  // سازگاری با مسیر قدیمی
+  updateStatus(id: string, status: string) {
+    return this.update(id, { status });
   }
 }

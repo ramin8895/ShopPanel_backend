@@ -339,6 +339,8 @@ model Order {
   paymentGateway  String? // درگاهی که برای این سفارش استفاده شد
   paymentAuthority String? // شناسه‌ی تراکنش درگاه (authority زرین‌پال)
   paymentRefId    String? // کد رهگیری پس از پرداخت موفق
+  trackingCode    String? // کد رهگیری پست/مرسوله
+  stockApplied    Boolean       @default(false) // آیا موجودی برای این سفارش کسر شده؟
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 

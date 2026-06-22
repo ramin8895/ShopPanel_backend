@@ -374,7 +374,16 @@ export class StorefrontService {
       },
     });
 
-    // ساخت سفارش + اقلام در یک تراکنش، و کم‌کردن موجودی
+    // آیا پرداخت آنلاین فعال است؟ اگر بله، موجودی هنگام ثبت سفارش کم نمی‌شود
+    // و فقط بعد از پرداخت موفق (در verify) کسر می‌شود تا با پرداخت‌های ناتمام
+    // موجودی نشت نکند. برای پرداخت‌در‌محل، همان لحظه‌ی ثبت کسر می‌شود.
+    const paySetting = await this.prisma.paymentSetting.findUnique({
+      where: { tenantId },
+      select: { enabled: true },
+    });
+    const online = !!paySetting?.enabled;
+
+    // ساخت سفارش + اقلام در یک تراکنش
     const order = await this.prisma.$transaction(async (tx) => {
       const created = await tx.order.create({
         data: {
@@ -383,6 +392,7 @@ export class StorefrontService {
           status: 'PENDING',
           paymentStatus: 'PENDING',
           totalAmount,
+          stockApplied: !online,
           shippingAddress: dto.address ? { text: dto.address } : undefined,
           notes: dto.notes,
           items: {
@@ -396,12 +406,14 @@ export class StorefrontService {
         select: { id: true, orderNumber: true, totalAmount: true },
       });
 
-      // کم‌کردن موجودی
-      for (const li of lineItems) {
-        await tx.product.update({
-          where: { id: li.productId },
-          data: { stock: { decrement: li.quantity } },
-        });
+      // کم‌کردن موجودی فقط برای سفارش‌های پرداخت‌در‌محل
+      if (!online) {
+        for (const li of lineItems) {
+          await tx.product.update({
+            where: { id: li.productId },
+            data: { stock: { decrement: li.quantity } },
+          });
+        }
       }
 
       return created;

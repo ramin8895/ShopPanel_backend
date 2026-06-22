@@ -70,7 +70,10 @@ export class PaymentsService {
 
   /** تأیید پرداخت پس از بازگشت از درگاه. سفارش را به‌روز می‌کند. */
   async verifyOrder(orderId: string, authority?: string, status?: string) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { items: true },
+    });
     if (!order) throw new NotFoundException('سفارش پیدا نشد');
 
     // قبلاً پرداخت شده
@@ -92,13 +95,26 @@ export class PaymentsService {
 
     if (!verify.success) return { ok: false, order };
 
-    const updated = await this.prisma.order.update({
-      where: { id: orderId },
-      data: {
-        paymentStatus: 'SUCCESS',
-        status: 'PROCESSING',
-        paymentRefId: verify.refId,
-      },
+    // پرداخت موفق: سفارش را به‌روز کن و در صورت نیاز موجودی را کسر کن
+    // (برای سفارش‌های آنلاین موجودی هنگام ثبت کسر نشده است)
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (!order.stockApplied) {
+        for (const it of order.items) {
+          await tx.product.update({
+            where: { id: it.productId },
+            data: { stock: { decrement: it.quantity } },
+          });
+        }
+      }
+      return tx.order.update({
+        where: { id: orderId },
+        data: {
+          paymentStatus: 'SUCCESS',
+          status: 'PROCESSING',
+          paymentRefId: verify.refId,
+          stockApplied: true,
+        },
+      });
     });
     return { ok: true, order: updated };
   }

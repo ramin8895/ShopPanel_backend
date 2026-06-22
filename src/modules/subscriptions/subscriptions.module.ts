@@ -17,5 +17,6 @@ import { SubscriptionsController } from './subscriptions.controller';
   ],
   controllers: [SubscriptionsController],
   providers: [SubscriptionsService],
+  exports: [SubscriptionsService],
 })
 export class SubscriptionsModule {}

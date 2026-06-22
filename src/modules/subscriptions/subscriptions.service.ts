@@ -121,29 +121,7 @@ export class SubscriptionsService {
     }
 
     const { tenantId, months, amount } = payload;
-    const planId = await this.ensurePlanId();
-    const now = new Date();
-
-    const existing = await this.prisma.subscription.findUnique({
-      where: { tenantId },
-    });
-    // اگر اشتراک هنوز فعال است، از تاریخ انقضای فعلی تمدید کن؛ وگرنه از الان
-    const base =
-      existing && existing.expiresAt > now ? existing.expiresAt : now;
-    const expiresAt = new Date(base);
-    expiresAt.setMonth(expiresAt.getMonth() + months);
-
-    const sub = await this.prisma.subscription.upsert({
-      where: { tenantId },
-      create: {
-        tenantId,
-        planId,
-        status: 'ACTIVE',
-        startedAt: now,
-        expiresAt,
-      },
-      update: { planId, status: 'ACTIVE', expiresAt },
-    });
+    const sub = await this.grantMonths(tenantId, months);
 
     await this.prisma.payment.create({
       data: {
@@ -156,6 +134,29 @@ export class SubscriptionsService {
     });
 
     return `${panel}/dashboard/subscription?status=ok&months=${months}`;
+  }
+
+  /**
+   * اشتراک یک فروشگاه را به‌اندازه‌ی months تمدید/فعال می‌کند (بدون پرداخت).
+   * اگر اشتراک هنوز فعال باشد از تاریخ انقضای فعلی، وگرنه از الان حساب می‌شود.
+   * برای استفاده‌ی ادمین (اعطای دستی) و جریان پرداخت مشترک است.
+   */
+  async grantMonths(tenantId: string, months: number) {
+    const planId = await this.ensurePlanId();
+    const now = new Date();
+    const existing = await this.prisma.subscription.findUnique({
+      where: { tenantId },
+    });
+    const base =
+      existing && existing.expiresAt > now ? existing.expiresAt : now;
+    const expiresAt = new Date(base);
+    expiresAt.setMonth(expiresAt.getMonth() + months);
+
+    return this.prisma.subscription.upsert({
+      where: { tenantId },
+      create: { tenantId, planId, status: 'ACTIVE', startedAt: now, expiresAt },
+      update: { planId, status: 'ACTIVE', expiresAt },
+    });
   }
 
   /** صفحه‌ی شبیه‌سازی پرداخت اشتراک (حالت تست) */

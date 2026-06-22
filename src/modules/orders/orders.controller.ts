@@ -9,11 +9,22 @@ import {
 } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
-import { IsEnum } from 'class-validator';
+import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 
 class UpdateOrderStatusDto {
   @IsEnum(['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'])
   status: string;
+}
+
+class UpdateOrderDto {
+  @IsOptional()
+  @IsEnum(['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'])
+  status?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  trackingCode?: string;
 }
 
 @UseGuards(TenantOwnershipGuard)
@@ -34,5 +45,10 @@ export class OrdersController {
   @Patch(':id/status')
   updateStatus(@Param('id') id: string, @Body() dto: UpdateOrderStatusDto) {
     return this.ordersService.updateStatus(id, dto.status);
+  }
+
+  @Patch(':id')
+  update(@Param('id') id: string, @Body() dto: UpdateOrderDto) {
+    return this.ordersService.update(id, dto);
   }
 }

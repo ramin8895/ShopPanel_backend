@@ -26,6 +26,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { FeedModule } from './modules/feed/feed.module';
 import { StorefrontModule } from './modules/storefront/storefront.module';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
+import { AdminModule } from './modules/admin/admin.module';
 
 @Module({
   imports: [
@@ -67,6 +68,7 @@ import { SubscriptionsModule } from './modules/subscriptions/subscriptions.modul
     FeedModule,
     StorefrontModule,
     SubscriptionsModule,
+    AdminModule,
     // ماژول‌های بعدی: PlansModule, UsersModule (admin)
   ],
   providers: [
