@@ -17,6 +17,8 @@ const TENANT_MODELS = new Set([
   'Integration',
   'Domain',
   'Slide',
+  'Page',
+  'Review',
 ]);
 
 @Injectable()

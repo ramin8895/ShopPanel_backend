@@ -303,6 +303,13 @@ export class StorefrontService {
     });
     if (!product) throw new NotFoundException('محصول پیدا نشد');
 
+    // اگر فروشگاه «تأیید نظرات» را فعال کرده، نظر در حالت انتظار ثبت می‌شود
+    const settings = await this.prisma.storeSettings.findUnique({
+      where: { tenantId },
+      select: { reviewsNeedApproval: true },
+    });
+    const status = settings?.reviewsNeedApproval ? 'PENDING' : 'APPROVED';
+
     return this.prisma.review.upsert({
       where: {
         productId_customerId: { productId: product.id, customerId },
@@ -313,13 +320,34 @@ export class StorefrontService {
         customerId,
         rating: dto.rating,
         comment: dto.comment?.trim() || null,
+        status,
       },
       update: {
         rating: dto.rating,
         comment: dto.comment?.trim() || null,
+        status,
       },
-      select: { id: true, rating: true, comment: true, createdAt: true },
+      select: { id: true, rating: true, comment: true, createdAt: true, status: true },
     });
+  }
+
+  /** صفحات منتشرشده‌ی فروشگاه (برای فوتر) */
+  getPages(tenantId: string) {
+    return this.prisma.page.findMany({
+      where: { tenantId, isPublished: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+      select: { slug: true, title: true },
+    });
+  }
+
+  /** یک صفحه‌ی محتوای منتشرشده با اسلاگ */
+  async getPage(tenantId: string, slug: string) {
+    const page = await this.prisma.page.findFirst({
+      where: { tenantId, slug, isPublished: true },
+      select: { slug: true, title: true, body: true, updatedAt: true },
+    });
+    if (!page) throw new NotFoundException('صفحه پیدا نشد');
+    return page;
   }
 
   /**

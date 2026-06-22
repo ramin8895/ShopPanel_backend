@@ -1,14 +1,40 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cls: ClsService,
+  ) {}
 
   // از this.prisma.scoped استفاده می‌کنیم تا tenantId خودکار اعمال شود.
 
+  /** سقف تعداد محصول طبق پلن اشتراک را بررسی می‌کند (null = نامحدود). */
+  private async assertWithinProductLimit() {
+    const tenantId = this.cls.get<string>('tenantId');
+    const sub = await this.prisma.subscription.findUnique({
+      where: { tenantId },
+      select: { plan: { select: { productLimit: true } } },
+    });
+    const limit = sub?.plan?.productLimit ?? null;
+    if (limit == null) return; // نامحدود
+    const count = await this.prisma.scoped.product.count();
+    if (count >= limit) {
+      throw new ForbiddenException(
+        `به سقف ${limit} محصولِ پلن خود رسیده‌اید. برای محصول بیشتر، پلن را ارتقا دهید.`,
+      );
+    }
+  }
+
   async create(dto: CreateProductDto) {
+    await this.assertWithinProductLimit();
     const { images, attributes, ...rest } = dto;
     return this.prisma.scoped.product.create({
       data: {

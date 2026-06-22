@@ -119,6 +119,7 @@ model Tenant {
   paymentSetting PaymentSetting?
   reviews      Review[]
   slides       Slide[]
+  pages        Page[]
 
   @@index([ownerId])
 }
@@ -388,7 +389,25 @@ model StoreSettings {
   whatsapp        String?
   metaTitle       String?
   metaDescription String?
+  reviewsNeedApproval Boolean @default(false) // نظرات قبل از نمایش نیاز به تأیید مدیر دارند؟
   updatedAt       DateTime @updatedAt
+}
+
+// صفحات محتوای فروشگاه (درباره ما، تماس، قوانین، سؤالات متداول، ...)
+model Page {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  slug        String // about, contact, terms, faq, ...
+  title       String
+  body        String // محتوای صفحه
+  isPublished Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
 }
 
 // تنظیمات درگاه پرداخت هر فروشگاه (قابل‌گسترش به چند درگاه)

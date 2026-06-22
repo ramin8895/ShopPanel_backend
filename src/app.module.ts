@@ -16,6 +16,8 @@ import { ProductsModule } from './modules/products/products.module';
 import { DomainsModule } from './modules/domains/domains.module';
 import { BrandsModule } from './modules/brands/brands.module';
 import { SlidesModule } from './modules/slides/slides.module';
+import { PagesModule } from './modules/pages/pages.module';
+import { ReviewsModule } from './modules/reviews/reviews.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { CustomersModule } from './modules/customers/customers.module';
@@ -58,6 +60,8 @@ import { AdminModule } from './modules/admin/admin.module';
     DomainsModule,
     BrandsModule,
     SlidesModule,
+    PagesModule,
+    ReviewsModule,
     CategoriesModule,
     OrdersModule,
     CustomersModule,

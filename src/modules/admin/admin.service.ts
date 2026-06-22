@@ -211,4 +211,149 @@ export class AdminService {
     const sub = await this.subscriptions.grantMonths(id, months);
     return { expiresAt: sub.expiresAt, status: sub.status };
   }
+
+  // ───────────── پلن‌ها ─────────────
+
+  async listPlans() {
+    const plans = await this.prisma.plan.findMany({
+      orderBy: { priceMonthly: 'asc' },
+    });
+    // تعداد اشتراک فعال هر پلن
+    const counts = await this.prisma.subscription.groupBy({
+      by: ['planId'],
+      _count: { _all: true },
+    });
+    const map = new Map(counts.map((c) => [c.planId, c._count._all]));
+    return plans.map((p) => ({
+      ...p,
+      priceMonthly: Number(p.priceMonthly),
+      priceYearly: p.priceYearly == null ? null : Number(p.priceYearly),
+      subscriberCount: map.get(p.id) ?? 0,
+    }));
+  }
+
+  async createPlan(dto: any) {
+    const existing = await this.prisma.plan.findUnique({
+      where: { slug: dto.slug },
+    });
+    if (existing) throw new BadRequestException('این اسلاگ قبلاً استفاده شده است');
+    return this.prisma.plan.create({
+      data: {
+        name: dto.name,
+        slug: dto.slug,
+        priceMonthly: dto.priceMonthly,
+        priceYearly: dto.priceYearly ?? null,
+        productLimit: dto.productLimit ?? null,
+        customDomainAllowed: dto.customDomainAllowed ?? false,
+        isActive: dto.isActive ?? true,
+        features: dto.features ?? undefined,
+      },
+    });
+  }
+
+  async updatePlan(id: string, dto: any) {
+    const plan = await this.prisma.plan.findUnique({ where: { id } });
+    if (!plan) throw new NotFoundException('پلن پیدا نشد');
+    return this.prisma.plan.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.slug !== undefined ? { slug: dto.slug } : {}),
+        ...(dto.priceMonthly !== undefined
+          ? { priceMonthly: dto.priceMonthly }
+          : {}),
+        ...(dto.priceYearly !== undefined
+          ? { priceYearly: dto.priceYearly }
+          : {}),
+        ...(dto.productLimit !== undefined
+          ? { productLimit: dto.productLimit }
+          : {}),
+        ...(dto.customDomainAllowed !== undefined
+          ? { customDomainAllowed: dto.customDomainAllowed }
+          : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.features !== undefined ? { features: dto.features } : {}),
+      },
+    });
+  }
+
+  async deletePlan(id: string) {
+    const subCount = await this.prisma.subscription.count({
+      where: { planId: id },
+    });
+    if (subCount > 0) {
+      throw new BadRequestException(
+        'این پلن اشتراک فعال دارد و قابل حذف نیست.',
+      );
+    }
+    await this.prisma.plan.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  // ───────────── درآمد پلتفرم (پرداخت اشتراک‌ها) ─────────────
+
+  async revenue() {
+    const since = new Date();
+    since.setMonth(since.getMonth() - 1);
+
+    const [agg, recent, monthlyRows] = await Promise.all([
+      this.prisma.payment.aggregate({
+        where: { status: 'SUCCESS' },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      this.prisma.payment.findMany({
+        where: { status: 'SUCCESS' },
+        orderBy: { createdAt: 'desc' },
+        take: 15,
+        select: {
+          id: true,
+          amount: true,
+          gateway: true,
+          createdAt: true,
+          subscription: {
+            select: { tenant: { select: { name: true, subdomain: true } } },
+          },
+        },
+      }),
+      this.prisma.$queryRaw<{ month: Date; total: bigint; count: bigint }[]>`
+        SELECT date_trunc('month', "createdAt") AS month,
+               SUM("amount")::bigint AS total,
+               COUNT(*)::bigint AS count
+        FROM "Payment"
+        WHERE "status" = 'SUCCESS'
+        GROUP BY month
+        ORDER BY month DESC
+        LIMIT 6
+      `,
+    ]);
+
+    const last30 = await this.prisma.payment.aggregate({
+      where: { status: 'SUCCESS', createdAt: { gte: since } },
+      _sum: { amount: true },
+      _count: { _all: true },
+    });
+
+    return {
+      totalRevenue: Number(agg._sum.amount ?? 0),
+      totalPayments: agg._count._all,
+      revenue30d: Number(last30._sum.amount ?? 0),
+      payments30d: last30._count._all,
+      monthly: monthlyRows
+        .map((m) => ({
+          month: m.month,
+          total: Number(m.total),
+          count: Number(m.count),
+        }))
+        .reverse(),
+      recent: recent.map((p) => ({
+        id: p.id,
+        amount: Number(p.amount),
+        gateway: p.gateway,
+        createdAt: p.createdAt,
+        store: p.subscription?.tenant?.name ?? '—',
+        subdomain: p.subscription?.tenant?.subdomain ?? '',
+      })),
+    };
+  }
 }

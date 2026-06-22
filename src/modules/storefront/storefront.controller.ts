@@ -158,6 +158,23 @@ export class StorefrontController {
     return this.storefront.createReview(tenantId, customerId, slug, dto);
   }
 
+  // ───────────── صفحات محتوا ─────────────
+
+  @Get('pages')
+  async pages(@Headers('x-store-host') host: string) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getPages(tenantId);
+  }
+
+  @Get('pages/:slug')
+  async page(
+    @Headers('x-store-host') host: string,
+    @Param('slug') slug: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getPage(tenantId, slug);
+  }
+
   @Post('orders')
   async createOrder(
     @Headers('x-store-host') host: string,
