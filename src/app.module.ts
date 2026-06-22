@@ -25,6 +25,7 @@ import { UploadsModule } from './modules/uploads/uploads.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { FeedModule } from './modules/feed/feed.module';
 import { StorefrontModule } from './modules/storefront/storefront.module';
+import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 
 @Module({
   imports: [
@@ -65,7 +66,8 @@ import { StorefrontModule } from './modules/storefront/storefront.module';
     IntegrationsModule,
     FeedModule,
     StorefrontModule,
-    // ماژول‌های بعدی: PlansModule, SubscriptionsModule, UsersModule (admin)
+    SubscriptionsModule,
+    // ماژول‌های بعدی: PlansModule, UsersModule (admin)
   ],
   providers: [
     // JWT به‌صورت سراسری روی همه endpointها (مگر @Public)

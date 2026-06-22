@@ -1,0 +1,66 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { Response } from 'express';
+import { IsIn, IsInt } from 'class-validator';
+import { SubscriptionsService } from './subscriptions.service';
+import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
+import { Public } from '../../common/decorators/auth.decorators';
+
+class PurchaseDto {
+  @IsInt()
+  @IsIn([1, 3, 6, 12])
+  months: number;
+}
+
+@Controller('subscriptions')
+export class SubscriptionsController {
+  constructor(private readonly subscriptions: SubscriptionsService) {}
+
+  // ───────── فروشنده (نیاز به مالکیت فروشگاه) ─────────
+
+  @UseGuards(TenantOwnershipGuard)
+  @Get('packages')
+  packages() {
+    return this.subscriptions.getPackages();
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @Get('me')
+  me() {
+    return this.subscriptions.getMySubscription();
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @Post('purchase')
+  purchase(@Body() dto: PurchaseDto) {
+    return this.subscriptions.purchase(dto.months);
+  }
+
+  // ───────── بازگشت از درگاه (عمومی، بدون توکن کاربر) ─────────
+
+  /** صفحه‌ی شبیه‌سازی پرداخت (فقط حالت تست) */
+  @Public()
+  @Get('payment/mock')
+  mock(@Query('token') token: string, @Res() res: Response) {
+    res.type('html').send(this.subscriptions.mockPageHtml(token));
+  }
+
+  /** تأیید پرداخت و هدایت به پنل */
+  @Public()
+  @Get('payment/verify')
+  async verify(
+    @Query('token') token: string,
+    @Query('Status') status: string,
+    @Res() res: Response,
+  ) {
+    const redirect = await this.subscriptions.verifyAndRedirect(token, status);
+    res.redirect(redirect);
+  }
+}
