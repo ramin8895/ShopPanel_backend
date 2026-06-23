@@ -11,7 +11,7 @@ import {
   CurrentUser,
   AuthUser,
 } from '../../common/decorators/current-user.decorator';
-import { IsBoolean, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
 class UpdateSettingsDto {
   @IsOptional() @IsString() phone?: string;
@@ -23,6 +23,8 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() metaTitle?: string;
   @IsOptional() @IsString() metaDescription?: string;
   @IsOptional() @IsBoolean() reviewsNeedApproval?: boolean;
+  @IsOptional() @IsBoolean() loyaltyEnabled?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(100) loyaltyPercent?: number;
 }
 
 class UpdateProfileDto {

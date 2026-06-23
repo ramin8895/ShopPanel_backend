@@ -38,6 +38,11 @@ export class CreateStorefrontOrderDto {
   @IsString()
   notes?: string;
 
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  usePoints?: number;
+
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })

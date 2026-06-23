@@ -1,9 +1,21 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SmsService } from '../sms/sms.service';
+
+const STATUS_FA: Record<string, string> = {
+  PENDING: 'در انتظار بررسی',
+  PROCESSING: 'در حال پردازش',
+  SHIPPED: 'ارسال شد',
+  DELIVERED: 'تحویل داده شد',
+  CANCELLED: 'لغو شد',
+};
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sms: SmsService,
+  ) {}
 
   findAll(status?: string) {
     return this.prisma.scoped.order.findMany({
@@ -34,12 +46,14 @@ export class OrdersService {
     const data: { status?: any; trackingCode?: string } = {};
     if (dto.trackingCode !== undefined) data.trackingCode = dto.trackingCode;
 
+    const statusChanged = !!dto.status && dto.status !== order.status;
     const cancelling =
       dto.status === 'CANCELLED' && order.status !== 'CANCELLED';
 
-    // لغو سفارش: اگر موجودی قبلاً کسر شده بود، برگردان
+    let updated;
     if (cancelling && order.stockApplied) {
-      return this.prisma.$transaction(async (tx) => {
+      // لغو سفارش: اگر موجودی قبلاً کسر شده بود، برگردان
+      updated = await this.prisma.$transaction(async (tx) => {
         for (const it of order.items) {
           await tx.product.update({
             where: { id: it.productId },
@@ -51,10 +65,26 @@ export class OrdersService {
           data: { ...data, status: 'CANCELLED', stockApplied: false },
         });
       });
+    } else {
+      if (dto.status) data.status = dto.status;
+      updated = await this.prisma.scoped.order.update({
+        where: { id },
+        data,
+      });
     }
 
-    if (dto.status) data.status = dto.status;
-    return this.prisma.scoped.order.update({ where: { id }, data });
+    // اعلان پیامکی تغییر وضعیت به مشتری (fire-and-forget)
+    if (statusChanged && order.customer?.phone) {
+      const label = STATUS_FA[dto.status as string] ?? dto.status;
+      let msg = `سفارش شماره ${order.orderNumber} ${label}.`;
+      const track = data.trackingCode ?? order.trackingCode;
+      if (dto.status === 'SHIPPED' && track) {
+        msg += ` کد رهگیری: ${track}`;
+      }
+      void this.sms.send(order.customer.phone, msg);
+    }
+
+    return updated;
   }
 
   // سازگاری با مسیر قدیمی

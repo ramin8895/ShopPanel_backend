@@ -21,6 +21,10 @@ import {
 } from 'class-validator';
 import { AdminService } from './admin.service';
 import { Roles } from '../../common/decorators/auth.decorators';
+import {
+  CurrentUser,
+  AuthUser,
+} from '../../common/decorators/current-user.decorator';
 
 class SetStatusDto {
   @IsIn(['ACTIVE', 'SUSPENDED', 'PENDING'])
@@ -79,13 +83,21 @@ export class AdminController {
   }
 
   @Patch('stores/:id/status')
-  setStatus(@Param('id') id: string, @Body() dto: SetStatusDto) {
-    return this.admin.setStatus(id, dto.status);
+  setStatus(
+    @Param('id') id: string,
+    @Body() dto: SetStatusDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.admin.setStatus(id, dto.status, user);
   }
 
   @Post('stores/:id/subscription')
-  grantSubscription(@Param('id') id: string, @Body() dto: GrantSubscriptionDto) {
-    return this.admin.grantSubscription(id, dto.months);
+  grantSubscription(
+    @Param('id') id: string,
+    @Body() dto: GrantSubscriptionDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.admin.grantSubscription(id, dto.months, user);
   }
 
   // ───────────── پلن‌ها ─────────────
@@ -96,18 +108,22 @@ export class AdminController {
   }
 
   @Post('plans')
-  createPlan(@Body() dto: CreatePlanDto) {
-    return this.admin.createPlan(dto);
+  createPlan(@Body() dto: CreatePlanDto, @CurrentUser() user: AuthUser) {
+    return this.admin.createPlan(dto, user);
   }
 
   @Patch('plans/:id')
-  updatePlan(@Param('id') id: string, @Body() dto: UpdatePlanDto) {
-    return this.admin.updatePlan(id, dto);
+  updatePlan(
+    @Param('id') id: string,
+    @Body() dto: UpdatePlanDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.admin.updatePlan(id, dto, user);
   }
 
   @Delete('plans/:id')
-  deletePlan(@Param('id') id: string) {
-    return this.admin.deletePlan(id);
+  deletePlan(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.admin.deletePlan(id, user);
   }
 
   // ───────────── درآمد پلتفرم ─────────────
@@ -115,5 +131,12 @@ export class AdminController {
   @Get('revenue')
   revenue() {
     return this.admin.revenue();
+  }
+
+  // ───────────── لاگ ممیزی ─────────────
+
+  @Get('audit')
+  audit() {
+    return this.admin.auditList();
   }
 }

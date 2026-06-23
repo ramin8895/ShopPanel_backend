@@ -6,12 +6,14 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
+import { LoyaltyService } from '../loyalty/loyalty.service';
 
 @Injectable()
 export class StorefrontService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   /**
@@ -331,6 +333,60 @@ export class StorefrontService {
     });
   }
 
+  /** موجودی و تاریخچه‌ی امتیاز مشتری */
+  getLoyalty(tenantId: string, customerId: string) {
+    return this.loyalty.getCustomerPoints(tenantId, customerId);
+  }
+
+  /** پرسش‌های منتشرشده‌ی یک محصول */
+  async getProductQuestions(tenantId: string, slug: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { tenantId, slug },
+      select: { id: true },
+    });
+    if (!product) throw new NotFoundException('محصول پیدا نشد');
+    return this.prisma.productQuestion.findMany({
+      where: { productId: product.id, isPublished: true },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        authorName: true,
+        question: true,
+        answer: true,
+        answeredAt: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  /** ثبت پرسش جدید (فقط مشتری وارد‌شده) */
+  async createQuestion(
+    tenantId: string,
+    customerId: string,
+    slug: string,
+    question: string,
+  ) {
+    const product = await this.prisma.product.findFirst({
+      where: { tenantId, slug, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!product) throw new NotFoundException('محصول پیدا نشد');
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, tenantId },
+      select: { fullName: true },
+    });
+    return this.prisma.productQuestion.create({
+      data: {
+        tenantId,
+        productId: product.id,
+        customerId,
+        authorName: customer?.fullName || 'کاربر',
+        question: question.trim(),
+      },
+      select: { id: true, question: true, createdAt: true },
+    });
+  }
+
   /** صفحات منتشرشده‌ی فروشگاه (برای فوتر) */
   getPages(tenantId: string) {
     return this.prisma.page.findMany({
@@ -354,7 +410,11 @@ export class StorefrontService {
    * ثبت سفارش از سمت مشتری.
    * قیمت‌ها از دیتابیس خوانده می‌شوند (نه از کلاینت) تا دستکاری ممکن نباشد.
    */
-  async createOrder(tenantId: string, dto: CreateStorefrontOrderDto) {
+  async createOrder(
+    tenantId: string,
+    dto: CreateStorefrontOrderDto,
+    authCustomerId?: string | null,
+  ) {
     if (!dto.items?.length) {
       throw new BadRequestException('سبد خرید خالی است');
     }
@@ -411,6 +471,26 @@ export class StorefrontService {
     });
     const online = !!paySetting?.enabled;
 
+    // خرج‌کردن امتیاز: فقط برای مشتری وارد‌شده‌ای که خودِ همین سفارش را ثبت می‌کند.
+    // ۱ امتیاز = ۱ تومان تخفیف. سقف = موجودی امتیاز و مبلغ سفارش.
+    let pointsUsed = 0;
+    if (
+      dto.usePoints &&
+      dto.usePoints > 0 &&
+      authCustomerId &&
+      authCustomerId === customer.id
+    ) {
+      const fresh = await this.prisma.customer.findUnique({
+        where: { id: customer.id },
+        select: { loyaltyPoints: true },
+      });
+      pointsUsed = Math.max(
+        0,
+        Math.min(dto.usePoints, fresh?.loyaltyPoints ?? 0, totalAmount),
+      );
+    }
+    const finalTotal = totalAmount - pointsUsed;
+
     // ساخت سفارش + اقلام در یک تراکنش
     const order = await this.prisma.$transaction(async (tx) => {
       const created = await tx.order.create({
@@ -419,7 +499,8 @@ export class StorefrontService {
           customerId: customer.id,
           status: 'PENDING',
           paymentStatus: 'PENDING',
-          totalAmount,
+          totalAmount: finalTotal,
+          pointsUsed,
           stockApplied: !online,
           shippingAddress: dto.address ? { text: dto.address } : undefined,
           notes: dto.notes,
@@ -444,8 +525,36 @@ export class StorefrontService {
         }
       }
 
+      // کسر امتیاز خرج‌شده + ثبت در تاریخچه
+      if (pointsUsed > 0) {
+        await tx.customer.update({
+          where: { id: customer.id },
+          data: { loyaltyPoints: { decrement: pointsUsed } },
+        });
+        await tx.loyaltyTransaction.create({
+          data: {
+            tenantId,
+            customerId: customer.id,
+            orderId: created.id,
+            points: -pointsUsed,
+            reason: 'redeem',
+          },
+        });
+      }
+
       return created;
     });
+
+    // برای سفارش‌های پرداخت‌در‌محل، امتیاز همان لحظه کسب می‌شود.
+    // (برای آنلاین، بعد از پرداخت موفق در verifyOrder انجام می‌شود.)
+    if (!online) {
+      await this.loyalty.earnForOrder({
+        id: order.id,
+        tenantId,
+        customerId: customer.id,
+        totalAmount: order.totalAmount,
+      });
+    }
 
     return order;
   }

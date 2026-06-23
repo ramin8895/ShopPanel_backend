@@ -21,7 +21,8 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  tenants Tenant[]
+  tenants     Tenant[]
+  memberships TenantMember[]
 }
 
 enum UserRole {
@@ -120,8 +121,24 @@ model Tenant {
   reviews      Review[]
   slides       Slide[]
   pages        Page[]
+  members      TenantMember[]
 
   @@index([ownerId])
+}
+
+// کارمندان فروشگاه (دسترسی چند-کاربره برای هر فروشگاه)
+model TenantMember {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String   @default("STAFF") // STAFF | MANAGER
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
 }
 
 enum TenantStatus {
@@ -227,11 +244,30 @@ model Product {
   attributes ProductAttribute[]
   orderItems OrderItem[]
   reviews    Review[]
+  questions  ProductQuestion[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
   @@index([categoryId])
   @@index([brandId])
+}
+
+// پرسش‌وپاسخ محصول (مشتری می‌پرسد، فروشنده پاسخ می‌دهد)
+model ProductQuestion {
+  id          String    @id @default(uuid())
+  tenantId    String
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId  String?
+  authorName  String
+  question    String
+  answer      String?
+  answeredAt  DateTime?
+  isPublished Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@index([tenantId])
+  @@index([productId])
 }
 
 enum ProductStatus {
@@ -316,13 +352,30 @@ model Customer {
   email        String?
   passwordHash String? // برای حساب مشتری (اختیاری؛ مشتری‌های ساخته‌شده در تسویه رمز ندارند)
   address      Json?
+  loyaltyPoints Int     @default(0) // موجودی امتیاز باشگاه مشتریان
   createdAt    DateTime @default(now())
 
-  orders  Order[]
-  reviews Review[]
+  orders              Order[]
+  reviews             Review[]
+  loyaltyTransactions LoyaltyTransaction[]
 
   @@unique([tenantId, phone])
   @@index([tenantId])
+}
+
+// تراکنش‌های امتیاز باشگاه مشتریان (تاریخچه)
+model LoyaltyTransaction {
+  id         String   @id @default(uuid())
+  tenantId   String
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderId    String?
+  points     Int // مثبت = کسب، منفی = خرج
+  reason     String
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([customerId])
 }
 
 model Order {
@@ -342,6 +395,7 @@ model Order {
   paymentRefId    String? // کد رهگیری پس از پرداخت موفق
   trackingCode    String? // کد رهگیری پست/مرسوله
   stockApplied    Boolean       @default(false) // آیا موجودی برای این سفارش کسر شده؟
+  pointsUsed      Int           @default(0) // امتیاز خرج‌شده در این سفارش (تخفیف)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -390,6 +444,8 @@ model StoreSettings {
   metaTitle       String?
   metaDescription String?
   reviewsNeedApproval Boolean @default(false) // نظرات قبل از نمایش نیاز به تأیید مدیر دارند؟
+  loyaltyEnabled  Boolean  @default(false) // باشگاه مشتریان فعال است؟
+  loyaltyPercent  Int      @default(0) // درصد مبلغ سفارش که به امتیاز تبدیل می‌شود
   updatedAt       DateTime @updatedAt
 }
 
@@ -464,4 +520,24 @@ enum IntegrationStatus {
   CONNECTED
   DISCONNECTED
   ERROR
+}
+
+// ====================================
+// AUDIT LOG (لاگ ممیزی اقدامات مهم)
+// ====================================
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String? // شناسه‌ی کاربر انجام‌دهنده
+  actorEmail String? // ایمیل کاربر (برای نمایش بدون join)
+  role       String? // SUPER_ADMIN | OWNER
+  action     String // مثلا: store.suspend, plan.create, subscription.grant
+  targetType String? // نوع موجودیت هدف (Tenant، Plan، ...)
+  targetId   String? // شناسه‌ی هدف
+  tenantId   String? // فروشگاه مرتبط (در صورت وجود)
+  meta       Json? // جزئیات اضافی
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([tenantId])
 }

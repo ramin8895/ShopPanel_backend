@@ -39,11 +39,20 @@ export class TenantOwnershipGuard implements CanActivate {
       where: { id: tenantId },
       select: { ownerId: true, status: true },
     });
-
-    if (!tenant || tenant.ownerId !== user.userId) {
+    if (!tenant) {
       throw new ForbiddenException('You do not have access to this store');
     }
 
-    return true;
+    // مالک فروشگاه
+    if (tenant.ownerId === user.userId) return true;
+
+    // کارمند (عضو) فروشگاه
+    const member = await this.prisma.tenantMember.findUnique({
+      where: { tenantId_userId: { tenantId, userId: user.userId } },
+      select: { id: true },
+    });
+    if (member) return true;
+
+    throw new ForbiddenException('You do not have access to this store');
   }
 }

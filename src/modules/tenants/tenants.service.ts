@@ -52,10 +52,12 @@ export class TenantsService {
     });
   }
 
-  /** فروشگاه‌های متعلق به یک کاربر */
-  findByOwner(ownerId: string) {
+  /** فروشگاه‌های کاربر: هم مالک و هم آن‌هایی که عضو (کارمند) است */
+  findByOwner(userId: string) {
     return this.prisma.tenant.findMany({
-      where: { ownerId },
+      where: {
+        OR: [{ ownerId: userId }, { members: { some: { userId } } }],
+      },
       include: { subscription: { include: { plan: true } }, domains: true },
       orderBy: { createdAt: 'desc' },
     });

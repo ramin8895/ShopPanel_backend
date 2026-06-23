@@ -5,9 +5,11 @@ import { StorefrontService } from './storefront.service';
 import { StorefrontController } from './storefront.controller';
 import { CustomerAuthService } from './customer-auth.service';
 import { PaymentsService } from '../payments/payments.service';
+import { LoyaltyModule } from '../loyalty/loyalty.module';
 
 @Module({
   imports: [
+    LoyaltyModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

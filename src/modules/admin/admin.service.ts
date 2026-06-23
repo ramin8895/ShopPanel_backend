@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { AuditService } from '../audit/audit.service';
+import { AuthUser } from '../../common/decorators/current-user.decorator';
 
 type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'PENDING';
 const VALID_STATUS: TenantStatus[] = ['ACTIVE', 'SUSPENDED', 'PENDING'];
@@ -10,7 +12,31 @@ export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly subscriptions: SubscriptionsService,
+    private readonly audit: AuditService,
   ) {}
+
+  private logAction(
+    actor: AuthUser | undefined,
+    action: string,
+    targetId?: string,
+    meta?: Record<string, any>,
+    tenantId?: string,
+  ) {
+    return this.audit.log({
+      actorId: actor?.userId,
+      actorEmail: actor?.email,
+      role: actor?.role,
+      action,
+      targetType: 'Tenant',
+      targetId,
+      tenantId,
+      meta,
+    });
+  }
+
+  auditList() {
+    return this.audit.list(150);
+  }
 
   /** گزارش کلی پلتفرم (KPI + فروشگاه‌های برتر) */
   async overview() {
@@ -191,24 +217,32 @@ export class AdminService {
   }
 
   /** تغییر وضعیت فروشگاه */
-  async setStatus(id: string, status: string) {
+  async setStatus(id: string, status: string, actor?: AuthUser) {
     if (!VALID_STATUS.includes(status as TenantStatus)) {
       throw new BadRequestException('وضعیت نامعتبر است');
     }
     const tenant = await this.prisma.tenant.findUnique({ where: { id } });
     if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
-    return this.prisma.tenant.update({
+    const updated = await this.prisma.tenant.update({
       where: { id },
       data: { status: status as TenantStatus },
       select: { id: true, status: true },
     });
+    await this.logAction(actor, `store.status.${status.toLowerCase()}`, id, {
+      name: tenant.name,
+    }, id);
+    return updated;
   }
 
   /** اعطای/تمدید دستی اشتراک توسط ادمین */
-  async grantSubscription(id: string, months: number) {
+  async grantSubscription(id: string, months: number, actor?: AuthUser) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id } });
     if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
     const sub = await this.subscriptions.grantMonths(id, months);
+    await this.logAction(actor, 'subscription.grant', id, {
+      name: tenant.name,
+      months,
+    }, id);
     return { expiresAt: sub.expiresAt, status: sub.status };
   }
 
@@ -232,11 +266,19 @@ export class AdminService {
     }));
   }
 
-  async createPlan(dto: any) {
+  async createPlan(dto: any, actor?: AuthUser) {
     const existing = await this.prisma.plan.findUnique({
       where: { slug: dto.slug },
     });
     if (existing) throw new BadRequestException('این اسلاگ قبلاً استفاده شده است');
+    await this.audit.log({
+      actorId: actor?.userId,
+      actorEmail: actor?.email,
+      role: actor?.role,
+      action: 'plan.create',
+      targetType: 'Plan',
+      meta: { name: dto.name, slug: dto.slug },
+    });
     return this.prisma.plan.create({
       data: {
         name: dto.name,
@@ -251,9 +293,18 @@ export class AdminService {
     });
   }
 
-  async updatePlan(id: string, dto: any) {
+  async updatePlan(id: string, dto: any, actor?: AuthUser) {
     const plan = await this.prisma.plan.findUnique({ where: { id } });
     if (!plan) throw new NotFoundException('پلن پیدا نشد');
+    await this.audit.log({
+      actorId: actor?.userId,
+      actorEmail: actor?.email,
+      role: actor?.role,
+      action: 'plan.update',
+      targetType: 'Plan',
+      targetId: id,
+      meta: { name: plan.name },
+    });
     return this.prisma.plan.update({
       where: { id },
       data: {
@@ -277,7 +328,7 @@ export class AdminService {
     });
   }
 
-  async deletePlan(id: string) {
+  async deletePlan(id: string, actor?: AuthUser) {
     const subCount = await this.prisma.subscription.count({
       where: { planId: id },
     });
@@ -286,7 +337,17 @@ export class AdminService {
         'این پلن اشتراک فعال دارد و قابل حذف نیست.',
       );
     }
+    const plan = await this.prisma.plan.findUnique({ where: { id } });
     await this.prisma.plan.delete({ where: { id } });
+    await this.audit.log({
+      actorId: actor?.userId,
+      actorEmail: actor?.email,
+      role: actor?.role,
+      action: 'plan.delete',
+      targetType: 'Plan',
+      targetId: id,
+      meta: { name: plan?.name },
+    });
     return { ok: true };
   }
 

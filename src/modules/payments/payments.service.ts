@@ -4,12 +4,14 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentGateway } from './gateways/payment-gateway.interface';
 import { ZarinpalGateway } from './gateways/zarinpal.gateway';
 import { MockGateway } from './gateways/mock.gateway';
+import { LoyaltyService } from '../loyalty/loyalty.service';
 
 @Injectable()
 export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   private apiBase() {
@@ -116,6 +118,15 @@ export class PaymentsService {
         },
       });
     });
+
+    // امتیاز باشگاه مشتریان پس از پرداخت موفق
+    await this.loyalty.earnForOrder({
+      id: updated.id,
+      tenantId: updated.tenantId,
+      customerId: updated.customerId,
+      totalAmount: updated.totalAmount,
+    });
+
     return { ok: true, order: updated };
   }
 

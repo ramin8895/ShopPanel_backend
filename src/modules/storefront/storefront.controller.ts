@@ -15,6 +15,7 @@ import { CustomerAuthService } from './customer-auth.service';
 import { PaymentsService } from '../payments/payments.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
+import { CreateQuestionDto } from './dto/create-question.dto';
 import {
   CustomerLoginDto,
   CustomerRegisterDto,
@@ -75,6 +76,16 @@ export class StorefrontController {
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.customerAuth.getMyOrders(tenantId, auth);
+  }
+
+  @Get('loyalty')
+  async loyalty(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.storefront.getLoyalty(tenantId, customerId);
   }
 
   @Get('info')
@@ -158,6 +169,34 @@ export class StorefrontController {
     return this.storefront.createReview(tenantId, customerId, slug, dto);
   }
 
+  // ───────────── پرسش‌وپاسخ محصول ─────────────
+
+  @Get('products/:slug/questions')
+  async productQuestions(
+    @Headers('x-store-host') host: string,
+    @Param('slug') slug: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getProductQuestions(tenantId, slug);
+  }
+
+  @Post('products/:slug/questions')
+  async createQuestion(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Param('slug') slug: string,
+    @Body() dto: CreateQuestionDto,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.storefront.createQuestion(
+      tenantId,
+      customerId,
+      slug,
+      dto.question,
+    );
+  }
+
   // ───────────── صفحات محتوا ─────────────
 
   @Get('pages')
@@ -178,10 +217,20 @@ export class StorefrontController {
   @Post('orders')
   async createOrder(
     @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
     @Body() dto: CreateStorefrontOrderDto,
   ) {
     const tenantId = await this.tenantFromHost(host);
-    const order = await this.storefront.createOrder(tenantId, dto);
+    // برای خرج‌کردن امتیاز، مشتری باید وارد‌شده باشد (در غیر این صورت امتیاز نادیده می‌رود)
+    let customerId: string | null = null;
+    if (dto.usePoints && dto.usePoints > 0) {
+      try {
+        customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+      } catch {
+        customerId = null;
+      }
+    }
+    const order = await this.storefront.createOrder(tenantId, dto, customerId);
     // اگر فروشگاه پرداخت آنلاین فعال دارد، لینک پرداخت هم برمی‌گردد
     const pay = await this.payments.createForOrder(tenantId, order, dto.phone);
     return { ...order, paymentUrl: pay?.paymentUrl ?? null };

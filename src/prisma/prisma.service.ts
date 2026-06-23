@@ -19,6 +19,7 @@ const TENANT_MODELS = new Set([
   'Slide',
   'Page',
   'Review',
+  'ProductQuestion',
 ]);
 
 @Injectable()
