@@ -32,6 +32,9 @@ import { FeedModule } from './modules/feed/feed.module';
 import { StorefrontModule } from './modules/storefront/storefront.module';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 import { AdminModule } from './modules/admin/admin.module';
+import { ShippingModule } from './modules/shipping/shipping.module';
+import { CouponsModule } from './modules/coupons/coupons.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 
 @Module({
   imports: [
@@ -79,6 +82,9 @@ import { AdminModule } from './modules/admin/admin.module';
     StorefrontModule,
     SubscriptionsModule,
     AdminModule,
+    ShippingModule,
+    CouponsModule,
+    NotificationsModule,
     // ماژول‌های بعدی: PlansModule, UsersModule (admin)
   ],
   providers: [

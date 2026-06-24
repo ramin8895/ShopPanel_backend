@@ -16,6 +16,10 @@ export class OrderItemDto {
   @IsNotEmpty()
   productId: string;
 
+  @IsOptional()
+  @IsString()
+  variantId?: string;
+
   @IsInt()
   @Min(1)
   quantity: number;
@@ -42,6 +46,14 @@ export class CreateStorefrontOrderDto {
   @IsInt()
   @Min(0)
   usePoints?: number;
+
+  @IsOptional()
+  @IsString()
+  shippingMethodId?: string;
+
+  @IsOptional()
+  @IsString()
+  couponCode?: string;
 
   @IsArray()
   @ArrayMinSize(1)

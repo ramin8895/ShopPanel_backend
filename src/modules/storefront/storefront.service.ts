@@ -7,6 +7,9 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { ShippingService } from '../shipping/shipping.service';
+import { CouponsService } from '../coupons/coupons.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class StorefrontService {
@@ -14,6 +17,8 @@ export class StorefrontService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly loyalty: LoyaltyService,
+    private readonly coupons: CouponsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -100,6 +105,50 @@ export class StorefrontService {
       orderBy: { name: 'asc' },
       select: { id: true, name: true, slug: true },
     });
+  }
+
+  /**
+   * گزینه‌های تسویه: روش‌های ارسال فعال + درصد مالیات فروشگاه.
+   * storefront از این برای نمایش انتخاب ارسال و محاسبه‌ی پیش‌فاکتور استفاده می‌کند.
+   */
+  async getCheckoutOptions(tenantId: string) {
+    const [methods, settings] = await Promise.all([
+      this.prisma.shippingMethod.findMany({
+        where: { tenantId, isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          type: true,
+          cost: true,
+          freeAbove: true,
+        },
+      }),
+      this.prisma.storeSettings.findUnique({
+        where: { tenantId },
+        select: { taxPercent: true },
+      }),
+    ]);
+    return { shippingMethods: methods, taxPercent: settings?.taxPercent ?? 0 };
+  }
+
+  /**
+   * اعتبارسنجی کد تخفیف برای نمایش زنده‌ی مبلغ تخفیف در صفحه‌ی تسویه.
+   * مبلغ نهایی هنگام ثبت سفارش دوباره سمت سرور محاسبه می‌شود.
+   */
+  async validateCoupon(
+    tenantId: string,
+    code: string,
+    subtotal: number,
+    customerId?: string | null,
+  ) {
+    const { coupon, discount } = await this.coupons.validateAndCompute(
+      tenantId,
+      code,
+      subtotal,
+      customerId,
+    );
+    return { code: coupon.code, discount };
   }
 
   /** لیست محصولات فعال با فیلتر و مرتب‌سازی */
@@ -230,6 +279,18 @@ export class StorefrontService {
       include: {
         images: { orderBy: { sortOrder: 'asc' } },
         attributes: true,
+        variants: {
+          where: { isActive: true },
+          orderBy: { sortOrder: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            options: true,
+            price: true,
+            stock: true,
+            imageUrl: true,
+          },
+        },
         category: { select: { name: true, slug: true } },
         brand: { select: { name: true } },
       },
@@ -338,6 +399,54 @@ export class StorefrontService {
     return this.loyalty.getCustomerPoints(tenantId, customerId);
   }
 
+  // ───────────── لیست علاقه‌مندی ─────────────
+
+  /** محصولات لیست علاقه‌مندی مشتری (کارت محصول) */
+  async getWishlist(tenantId: string, customerId: string) {
+    const rows = await this.prisma.wishlist.findMany({
+      where: { tenantId, customerId, product: { status: 'ACTIVE' } },
+      orderBy: { createdAt: 'desc' },
+      select: { product: { select: StorefrontService.productCardSelect } },
+    });
+    return rows.map((r) => r.product);
+  }
+
+  /** فقط شناسه‌ی محصولات علاقه‌مندی (برای علامت‌گذاری قلب‌ها در UI) */
+  async getWishlistIds(tenantId: string, customerId: string) {
+    const rows = await this.prisma.wishlist.findMany({
+      where: { tenantId, customerId },
+      select: { productId: true },
+    });
+    return rows.map((r) => r.productId);
+  }
+
+  /** افزودن محصول به علاقه‌مندی (idempotent) */
+  async addToWishlist(tenantId: string, customerId: string, productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, tenantId, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!product) throw new NotFoundException('محصول پیدا نشد');
+    await this.prisma.wishlist.upsert({
+      where: { customerId_productId: { customerId, productId } },
+      create: { tenantId, customerId, productId },
+      update: {},
+    });
+    return { ok: true };
+  }
+
+  /** حذف محصول از علاقه‌مندی */
+  async removeFromWishlist(
+    tenantId: string,
+    customerId: string,
+    productId: string,
+  ) {
+    await this.prisma.wishlist.deleteMany({
+      where: { tenantId, customerId, productId },
+    });
+    return { ok: true };
+  }
+
   /** پرسش‌های منتشرشده‌ی یک محصول */
   async getProductQuestions(tenantId: string, slug: string) {
     const product = await this.prisma.product.findFirst({
@@ -425,11 +534,47 @@ export class StorefrontService {
       where: { id: { in: productIds }, tenantId, status: 'ACTIVE' },
     });
 
+    // تنوع‌های انتخاب‌شده (در صورت وجود) را یک‌جا بخوان
+    const variantIds = dto.items
+      .map((i) => i.variantId)
+      .filter((v): v is string => !!v);
+    const variants = variantIds.length
+      ? await this.prisma.productVariant.findMany({
+          where: { id: { in: variantIds }, product: { tenantId } },
+        })
+      : [];
+
     const lineItems = dto.items.map((item) => {
       const product = products.find((p) => p.id === item.productId);
       if (!product) {
         throw new BadRequestException(`محصول ${item.productId} یافت نشد`);
       }
+
+      // اقلام دارای تنوع: قیمت و موجودی از سطح variant خوانده می‌شود
+      if (item.variantId) {
+        const variant = variants.find(
+          (v) => v.id === item.variantId && v.productId === product.id,
+        );
+        if (!variant || !variant.isActive) {
+          throw new BadRequestException(
+            `تنوع انتخاب‌شده برای «${product.title}» معتبر نیست`,
+          );
+        }
+        if (variant.stock < item.quantity) {
+          throw new BadRequestException(
+            `موجودی «${product.title} - ${variant.name}» کافی نیست`,
+          );
+        }
+        return {
+          productId: product.id,
+          variantId: variant.id,
+          variantName: variant.name,
+          quantity: item.quantity,
+          unitPrice: variant.price ?? product.price,
+        };
+      }
+
+      // اقلام بدون تنوع: مثل قبل، موجودی و قیمت در سطح محصول
       if (product.stock < item.quantity) {
         throw new BadRequestException(
           `موجودی محصول «${product.title}» کافی نیست`,
@@ -437,15 +582,64 @@ export class StorefrontService {
       }
       return {
         productId: product.id,
+        variantId: null as string | null,
+        variantName: null as string | null,
         quantity: item.quantity,
         unitPrice: product.price,
       };
     });
 
-    const totalAmount = lineItems.reduce(
+    // جمع کالاها (subtotal) — مبنای محاسبه‌ی مالیات و ارسال
+    const subtotal = lineItems.reduce(
       (sum, li) => sum + Number(li.unitPrice) * li.quantity,
       0,
     );
+
+    // روش ارسال (در صورت انتخاب): هزینه از DB خوانده می‌شود نه از کلاینت
+    let shippingCost = 0;
+    let shippingMethodId: string | null = null;
+    let shippingMethodName: string | null = null;
+    if (dto.shippingMethodId) {
+      const method = await this.prisma.shippingMethod.findFirst({
+        where: { id: dto.shippingMethodId, tenantId, isActive: true },
+      });
+      if (!method) {
+        throw new BadRequestException('روش ارسال انتخاب‌شده معتبر نیست');
+      }
+      shippingCost = ShippingService.resolveCost(method, subtotal);
+      shippingMethodId = method.id;
+      shippingMethodName = method.name;
+    }
+
+    // کد تخفیف (در صورت وجود): اعتبارسنجی و محاسبه سمت سرور
+    let discountAmount = 0;
+    let couponCode: string | null = null;
+    let couponId: string | null = null;
+    if (dto.couponCode) {
+      const result = await this.coupons.validateAndCompute(
+        tenantId,
+        dto.couponCode,
+        subtotal,
+        authCustomerId,
+      );
+      discountAmount = result.discount;
+      couponCode = result.coupon.code;
+      couponId = result.coupon.id;
+    }
+
+    // پایه‌ی مشمول مالیات = جمع کالاها منهای تخفیف کوپن
+    const taxableBase = Math.max(0, subtotal - discountAmount);
+
+    // مالیات بر ارزش افزوده (درصد از تنظیمات فروشگاه)
+    const settings = await this.prisma.storeSettings.findUnique({
+      where: { tenantId },
+      select: { taxPercent: true },
+    });
+    const taxPercent = settings?.taxPercent ?? 0;
+    const taxAmount = Math.round((taxableBase * taxPercent) / 100);
+
+    // مبلغ قبل از کسر امتیاز: (کالاها − تخفیف) + مالیات + ارسال
+    const totalAmount = taxableBase + taxAmount + shippingCost;
 
     // مشتری: بر اساس شماره تلفن upsert
     const customer = await this.prisma.customer.upsert({
@@ -501,12 +695,20 @@ export class StorefrontService {
           paymentStatus: 'PENDING',
           totalAmount: finalTotal,
           pointsUsed,
+          shippingMethodId,
+          shippingMethodName,
+          shippingCost,
+          taxAmount,
+          couponCode,
+          discountAmount,
           stockApplied: !online,
           shippingAddress: dto.address ? { text: dto.address } : undefined,
           notes: dto.notes,
           items: {
             create: lineItems.map((li) => ({
               productId: li.productId,
+              variantId: li.variantId,
+              variantName: li.variantName,
               quantity: li.quantity,
               unitPrice: li.unitPrice,
             })),
@@ -516,12 +718,20 @@ export class StorefrontService {
       });
 
       // کم‌کردن موجودی فقط برای سفارش‌های پرداخت‌در‌محل
+      // اقلام دارای تنوع، موجودی‌شان در سطح variant کسر می‌شود
       if (!online) {
         for (const li of lineItems) {
-          await tx.product.update({
-            where: { id: li.productId },
-            data: { stock: { decrement: li.quantity } },
-          });
+          if (li.variantId) {
+            await tx.productVariant.update({
+              where: { id: li.variantId },
+              data: { stock: { decrement: li.quantity } },
+            });
+          } else {
+            await tx.product.update({
+              where: { id: li.productId },
+              data: { stock: { decrement: li.quantity } },
+            });
+          }
         }
       }
 
@@ -542,6 +752,22 @@ export class StorefrontService {
         });
       }
 
+      // ثبت استفاده از کوپن: افزایش شمارنده + رکورد redemption
+      if (couponId && discountAmount > 0) {
+        await tx.coupon.update({
+          where: { id: couponId },
+          data: { usedCount: { increment: 1 } },
+        });
+        await tx.couponRedemption.create({
+          data: {
+            couponId,
+            customerId: authCustomerId ?? customer.id,
+            orderId: created.id,
+            amount: discountAmount,
+          },
+        });
+      }
+
       return created;
     });
 
@@ -555,6 +781,19 @@ export class StorefrontService {
         totalAmount: order.totalAmount,
       });
     }
+
+    // اعلان ثبت سفارش به مشتری (پیامک + ایمیل) — غیرمسدودکننده
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { name: true },
+    });
+    void this.notifications.orderPlaced({
+      storeName: tenant?.name,
+      customerPhone: customer.phone,
+      customerEmail: customer.email,
+      orderNumber: order.orderNumber,
+      totalAmount: Number(order.totalAmount),
+    });
 
     return order;
   }

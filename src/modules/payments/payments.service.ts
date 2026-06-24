@@ -5,6 +5,7 @@ import { PaymentGateway } from './gateways/payment-gateway.interface';
 import { ZarinpalGateway } from './gateways/zarinpal.gateway';
 import { MockGateway } from './gateways/mock.gateway';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class PaymentsService {
@@ -12,6 +13,7 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly loyalty: LoyaltyService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private apiBase() {
@@ -102,10 +104,17 @@ export class PaymentsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       if (!order.stockApplied) {
         for (const it of order.items) {
-          await tx.product.update({
-            where: { id: it.productId },
-            data: { stock: { decrement: it.quantity } },
-          });
+          if (it.variantId) {
+            await tx.productVariant.update({
+              where: { id: it.variantId },
+              data: { stock: { decrement: it.quantity } },
+            });
+          } else {
+            await tx.product.update({
+              where: { id: it.productId },
+              data: { stock: { decrement: it.quantity } },
+            });
+          }
         }
       }
       return tx.order.update({
@@ -126,6 +135,27 @@ export class PaymentsService {
       customerId: updated.customerId,
       totalAmount: updated.totalAmount,
     });
+
+    // اعلان تأیید پرداخت به مشتری (پیامک + ایمیل) — غیرمسدودکننده
+    const [customer, tenant] = await Promise.all([
+      this.prisma.customer.findUnique({
+        where: { id: updated.customerId },
+        select: { phone: true, email: true },
+      }),
+      this.prisma.tenant.findUnique({
+        where: { id: updated.tenantId },
+        select: { name: true },
+      }),
+    ]);
+    if (customer) {
+      void this.notifications.paymentConfirmed({
+        storeName: tenant?.name,
+        customerPhone: customer.phone,
+        customerEmail: customer.email,
+        orderNumber: updated.orderNumber,
+        totalAmount: Number(updated.totalAmount),
+      });
+    }
 
     return { ok: true, order: updated };
   }

@@ -33,9 +33,26 @@ export class ProductsService {
     }
   }
 
+  /** نگاشت آرایه‌ی variant ورودی به ساختار nested create پریزما */
+  private variantCreate(variants?: CreateProductDto['variants']) {
+    if (!variants?.length) return undefined;
+    return {
+      create: variants.map((v, i) => ({
+        name: v.name,
+        options: (v.options ?? undefined) as any,
+        sku: v.sku,
+        price: v.price ?? null,
+        stock: v.stock ?? 0,
+        imageUrl: v.imageUrl,
+        sortOrder: v.sortOrder ?? i,
+        isActive: v.isActive ?? true,
+      })),
+    };
+  }
+
   async create(dto: CreateProductDto) {
     await this.assertWithinProductLimit();
-    const { images, attributes, ...rest } = dto;
+    const { images, attributes, variants, ...rest } = dto;
     return this.prisma.scoped.product.create({
       data: {
         ...rest,
@@ -55,8 +72,15 @@ export class ProductsService {
               create: attributes.map((a) => ({ name: a.name, value: a.value })),
             }
           : undefined,
+        variants: this.variantCreate(variants),
       } as any,
-      include: { images: true, attributes: true, category: true, brand: true },
+      include: {
+        images: true,
+        attributes: true,
+        variants: { orderBy: { sortOrder: 'asc' } },
+        category: true,
+        brand: true,
+      },
     });
   }
 
@@ -84,6 +108,7 @@ export class ProductsService {
       include: {
         images: { orderBy: { sortOrder: 'asc' } },
         attributes: true,
+        variants: { orderBy: { sortOrder: 'asc' } },
         category: true,
         brand: true,
       },
@@ -95,9 +120,9 @@ export class ProductsService {
   async update(id: string, dto: UpdateProductDto) {
     await this.findOne(id); // اطمینان از تعلق به همین tenant
 
-    const { images, attributes, ...rest } = dto;
+    const { images, attributes, variants, ...rest } = dto;
 
-    // برای سادگی: اگر images/attributes آمد، قبلی‌ها را پاک و جایگزین کن
+    // برای سادگی: اگر images/attributes/variants آمد، قبلی‌ها را پاک و جایگزین کن
     return this.prisma.scoped.product.update({
       where: { id },
       data: {
@@ -125,8 +150,22 @@ export class ProductsService {
               },
             }
           : {}),
+        ...(variants
+          ? {
+              variants: {
+                deleteMany: {},
+                ...this.variantCreate(variants),
+              },
+            }
+          : {}),
       } as any,
-      include: { images: true, attributes: true, category: true, brand: true },
+      include: {
+        images: true,
+        attributes: true,
+        variants: { orderBy: { sortOrder: 'asc' } },
+        category: true,
+        brand: true,
+      },
     });
   }
 

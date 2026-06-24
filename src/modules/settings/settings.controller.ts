@@ -25,6 +25,7 @@ class UpdateSettingsDto {
   @IsOptional() @IsBoolean() reviewsNeedApproval?: boolean;
   @IsOptional() @IsBoolean() loyaltyEnabled?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(100) loyaltyPercent?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100) taxPercent?: number;
 }
 
 class UpdateProfileDto {

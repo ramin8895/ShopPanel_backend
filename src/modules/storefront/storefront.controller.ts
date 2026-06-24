@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -88,6 +89,50 @@ export class StorefrontController {
     return this.storefront.getLoyalty(tenantId, customerId);
   }
 
+  // ───────────── لیست علاقه‌مندی (فقط مشتری وارد‌شده) ─────────────
+
+  @Get('wishlist')
+  async wishlist(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.storefront.getWishlist(tenantId, customerId);
+  }
+
+  @Get('wishlist/ids')
+  async wishlistIds(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.storefront.getWishlistIds(tenantId, customerId);
+  }
+
+  @Post('wishlist/:productId')
+  async addWishlist(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Param('productId') productId: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.storefront.addToWishlist(tenantId, customerId, productId);
+  }
+
+  @Delete('wishlist/:productId')
+  async removeWishlist(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Param('productId') productId: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.storefront.removeFromWishlist(tenantId, customerId, productId);
+  }
+
   @Get('info')
   async info(@Headers('x-store-host') host: string) {
     const tenantId = await this.tenantFromHost(host);
@@ -110,6 +155,35 @@ export class StorefrontController {
   async brands(@Headers('x-store-host') host: string) {
     const tenantId = await this.tenantFromHost(host);
     return this.storefront.getBrands(tenantId);
+  }
+
+  /** گزینه‌های تسویه: روش‌های ارسال فعال + درصد مالیات */
+  @Get('checkout-options')
+  async checkoutOptions(@Headers('x-store-host') host: string) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getCheckoutOptions(tenantId);
+  }
+
+  /** اعتبارسنجی کد تخفیف (نمایش زنده‌ی مبلغ تخفیف در تسویه) */
+  @Post('coupon/validate')
+  async validateCoupon(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Body() body: { code: string; subtotal: number },
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    let customerId: string | null = null;
+    try {
+      customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    } catch {
+      customerId = null;
+    }
+    return this.storefront.validateCoupon(
+      tenantId,
+      body.code,
+      Number(body.subtotal) || 0,
+      customerId,
+    );
   }
 
   @Get('products')
@@ -221,9 +295,9 @@ export class StorefrontController {
     @Body() dto: CreateStorefrontOrderDto,
   ) {
     const tenantId = await this.tenantFromHost(host);
-    // برای خرج‌کردن امتیاز، مشتری باید وارد‌شده باشد (در غیر این صورت امتیاز نادیده می‌رود)
+    // مشتری وارد‌شده برای خرج‌کردن امتیاز و محدودیت per-customer کوپن لازم است
     let customerId: string | null = null;
-    if (dto.usePoints && dto.usePoints > 0) {
+    if ((dto.usePoints && dto.usePoints > 0) || dto.couponCode) {
       try {
         customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
       } catch {

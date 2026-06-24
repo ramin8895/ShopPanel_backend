@@ -122,6 +122,8 @@ model Tenant {
   slides       Slide[]
   pages        Page[]
   members      TenantMember[]
+  shippingMethods ShippingMethod[]
+  coupons      Coupon[]
 
   @@index([ownerId])
 }
@@ -245,6 +247,8 @@ model Product {
   orderItems OrderItem[]
   reviews    Review[]
   questions  ProductQuestion[]
+  wishlist   Wishlist[]
+  variants   ProductVariant[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -283,6 +287,25 @@ model ProductImage {
   url       String
   alt       String?
   sortOrder Int     @default(0)
+
+  @@index([productId])
+}
+
+// تنوع محصول (سایز/رنگ/...). افزایشی است: محصول بدون variant مثل قبل کار می‌کند.
+// اگر variant داشته باشد، موجودی و قیمت در سطح variant خوانده می‌شود.
+model ProductVariant {
+  id        String   @id @default(uuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String // برچسب نمایشی، مثلا «قرمز / L»
+  options   Json? // {"رنگ":"قرمز","سایز":"L"}
+  sku       String?
+  price     Decimal? @db.Decimal(12, 0) // اگر null باشد، از قیمت محصول استفاده می‌شود
+  stock     Int      @default(0)
+  imageUrl  String?
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
 
   @@index([productId])
 }
@@ -358,9 +381,25 @@ model Customer {
   orders              Order[]
   reviews             Review[]
   loyaltyTransactions LoyaltyTransaction[]
+  wishlist            Wishlist[]
 
   @@unique([tenantId, phone])
   @@index([tenantId])
+}
+
+// لیست علاقه‌مندی مشتری (هر مشتری هر محصول یک‌بار)
+model Wishlist {
+  id         String   @id @default(uuid())
+  tenantId   String
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([customerId, productId])
+  @@index([tenantId])
+  @@index([customerId])
 }
 
 // تراکنش‌های امتیاز باشگاه مشتریان (تاریخچه)
@@ -396,6 +435,12 @@ model Order {
   trackingCode    String? // کد رهگیری پست/مرسوله
   stockApplied    Boolean       @default(false) // آیا موجودی برای این سفارش کسر شده؟
   pointsUsed      Int           @default(0) // امتیاز خرج‌شده در این سفارش (تخفیف)
+  shippingMethodId String? // روش ارسال انتخاب‌شده (snapshot؛ بدون FK تا حذف روش مشکلی نسازد)
+  shippingMethodName String? // نام روش ارسال در لحظه‌ی ثبت سفارش
+  shippingCost    Decimal       @default(0) @db.Decimal(12, 0) // هزینه‌ی ارسال
+  taxAmount       Decimal       @default(0) @db.Decimal(12, 0) // مالیات محاسبه‌شده
+  couponCode      String? // کد تخفیف اعمال‌شده (snapshot)
+  discountAmount  Decimal       @default(0) @db.Decimal(12, 0) // مبلغ تخفیف کوپن
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -415,13 +460,15 @@ enum OrderStatus {
 }
 
 model OrderItem {
-  id        String  @id @default(uuid())
-  orderId   String
-  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId String
-  product   Product @relation(fields: [productId], references: [id])
-  quantity  Int
-  unitPrice Decimal @db.Decimal(12, 0)
+  id          String  @id @default(uuid())
+  orderId     String
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product @relation(fields: [productId], references: [id])
+  variantId   String? // تنوع انتخاب‌شده (در صورت وجود)
+  variantName String? // برچسب تنوع در لحظه‌ی ثبت سفارش (snapshot)
+  quantity    Int
+  unitPrice   Decimal @db.Decimal(12, 0)
 
   @@index([orderId])
   @@index([productId])
@@ -446,7 +493,64 @@ model StoreSettings {
   reviewsNeedApproval Boolean @default(false) // نظرات قبل از نمایش نیاز به تأیید مدیر دارند؟
   loyaltyEnabled  Boolean  @default(false) // باشگاه مشتریان فعال است؟
   loyaltyPercent  Int      @default(0) // درصد مبلغ سفارش که به امتیاز تبدیل می‌شود
+  taxPercent      Int      @default(0) // درصد مالیات بر ارزش افزوده روی جمع کالاها
   updatedAt       DateTime @updatedAt
+}
+
+// کدهای تخفیف / کمپین هر فروشگاه
+model Coupon {
+  id               String   @id @default(uuid())
+  tenantId         String
+  tenant           Tenant   @relation(fields: [tenantId], references: [id])
+  code             String // کد تخفیف (بدون حساسیت به بزرگی/کوچکی؛ هنگام ذخیره uppercase می‌شود)
+  type             String   @default("PERCENT") // PERCENT (درصدی) | FIXED (مبلغ ثابت)
+  value            Decimal  @db.Decimal(12, 0) // برای PERCENT: ۰ تا ۱۰۰، برای FIXED: مبلغ تومان
+  minOrderAmount   Decimal? @db.Decimal(12, 0) // حداقل مبلغ سفارش برای فعال‌شدن
+  maxDiscount      Decimal? @db.Decimal(12, 0) // سقف تخفیف (برای نوع درصدی)
+  usageLimit       Int? // حداکثر دفعات استفاده‌ی کل
+  usedCount        Int      @default(0) // تعداد استفاده‌ی تاکنون
+  perCustomerLimit Int? // حداکثر دفعات استفاده برای هر مشتری
+  startsAt         DateTime? // شروع اعتبار
+  expiresAt        DateTime? // پایان اعتبار
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  redemptions CouponRedemption[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+// ثبت هر بار استفاده از کوپن (برای محدودیت per-customer و گزارش)
+model CouponRedemption {
+  id         String   @id @default(uuid())
+  couponId   String
+  coupon     Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  customerId String?
+  orderId    String?
+  amount     Decimal  @db.Decimal(12, 0) // مبلغ تخفیف اعمال‌شده
+  createdAt  DateTime @default(now())
+
+  @@index([couponId])
+  @@index([customerId])
+}
+
+// روش‌های ارسال هر فروشگاه (پست، پیک، تیپاکس، ...)
+model ShippingMethod {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  name      String // نام روش ارسال (مثلا: پست پیشتاز)
+  type      String   @default("FLAT") // FLAT (هزینه‌ی ثابت) | FREE_ABOVE (رایگان بالای آستانه)
+  cost      Decimal  @default(0) @db.Decimal(12, 0) // هزینه‌ی ارسال
+  freeAbove Decimal? @db.Decimal(12, 0) // برای FREE_ABOVE: اگر جمع کالاها از این بیشتر شد، ارسال رایگان
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 // صفحات محتوای فروشگاه (درباره ما، تماس، قوانین، سؤالات متداول، ...)

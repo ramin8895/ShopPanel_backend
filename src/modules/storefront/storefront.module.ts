@@ -6,10 +6,14 @@ import { StorefrontController } from './storefront.controller';
 import { CustomerAuthService } from './customer-auth.service';
 import { PaymentsService } from '../payments/payments.service';
 import { LoyaltyModule } from '../loyalty/loyalty.module';
+import { CouponsModule } from '../coupons/coupons.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
     LoyaltyModule,
+    CouponsModule,
+    NotificationsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
