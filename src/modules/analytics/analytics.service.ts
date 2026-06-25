@@ -69,4 +69,298 @@ export class AnalyticsService {
       count: Number(r.count),
     }));
   }
+
+  // ===================================================================
+  // گزارشات تفصیلی پنل فروشنده (فروش، موجودی، مشتریان، پرفروش‌ها)
+  // نکته: extension مربوط به prisma.scoped عملیات groupBy را پوشش نمی‌دهد،
+  // بنابراین tenantId به‌صورت صریح در where قرار می‌گیرد.
+  // ===================================================================
+
+  /** آستانه‌ی «رو‌به‌اتمام» بودن موجودی */
+  private static readonly LOW_STOCK = 5;
+
+  /** گزارش کامل: فروش + موجودی + مشتریان + پرفروش‌ترین‌ها */
+  async fullReport() {
+    const [sales, inventory, customers, topProducts] = await Promise.all([
+      this.salesReport(),
+      this.inventoryReport(),
+      this.customersReport(),
+      this.topProducts(),
+    ]);
+    return { sales, inventory, customers, topProducts };
+  }
+
+  /** گزارش فروش: مجموع‌ها + روند روزانه/ماهانه + تفکیک وضعیت سفارش */
+  async salesReport() {
+    const tenantId = this.cls.get<string>('tenantId');
+
+    const since30 = new Date();
+    since30.setDate(since30.getDate() - 30);
+    const since12m = new Date();
+    since12m.setMonth(since12m.getMonth() - 11);
+    since12m.setDate(1);
+    since12m.setHours(0, 0, 0, 0);
+
+    const [paidAgg, totalOrders, pendingOrders, dailyRows, monthlyRows, statusRows] =
+      await Promise.all([
+        this.prisma.order.aggregate({
+          where: { tenantId, paymentStatus: 'SUCCESS' },
+          _sum: { totalAmount: true },
+          _avg: { totalAmount: true },
+          _count: { _all: true },
+        }),
+        this.prisma.order.count({ where: { tenantId } }),
+        this.prisma.order.count({
+          where: { tenantId, paymentStatus: 'PENDING' },
+        }),
+        this.prisma.$queryRaw<{ period: Date; revenue: bigint; orders: bigint }[]>`
+          SELECT date_trunc('day', "createdAt") AS period,
+                 SUM("totalAmount")::bigint AS revenue,
+                 COUNT(*)::bigint AS orders
+          FROM "Order"
+          WHERE "tenantId" = ${tenantId}
+            AND "paymentStatus" = 'SUCCESS'
+            AND "createdAt" >= ${since30}
+          GROUP BY period
+          ORDER BY period ASC
+        `,
+        this.prisma.$queryRaw<{ period: Date; revenue: bigint; orders: bigint }[]>`
+          SELECT date_trunc('month', "createdAt") AS period,
+                 SUM("totalAmount")::bigint AS revenue,
+                 COUNT(*)::bigint AS orders
+          FROM "Order"
+          WHERE "tenantId" = ${tenantId}
+            AND "paymentStatus" = 'SUCCESS'
+            AND "createdAt" >= ${since12m}
+          GROUP BY period
+          ORDER BY period ASC
+        `,
+        this.prisma.order.groupBy({
+          by: ['status'],
+          where: { tenantId },
+          _count: { _all: true },
+        }),
+      ]);
+
+    return {
+      totalRevenue: Number(paidAgg._sum.totalAmount ?? 0),
+      paidOrders: paidAgg._count._all,
+      totalOrders,
+      pendingOrders,
+      avgOrderValue: Math.round(Number(paidAgg._avg.totalAmount ?? 0)),
+      daily: this.fillDaily(dailyRows, 30),
+      monthly: this.fillMonthly(monthlyRows, 12),
+      statusBreakdown: statusRows.map((r) => ({
+        status: r.status,
+        count: r._count._all,
+      })),
+    };
+  }
+
+  /** گزارش موجودی کالا: شمارش وضعیت‌ها + ارزش انبار + فهرست رو‌به‌اتمام */
+  async inventoryReport() {
+    const tenantId = this.cls.get<string>('tenantId');
+    const LOW = AnalyticsService.LOW_STOCK;
+
+    const products = await this.prisma.product.findMany({
+      where: { tenantId },
+      select: {
+        id: true,
+        title: true,
+        sku: true,
+        stock: true,
+        price: true,
+        status: true,
+        variants: { select: { stock: true } },
+      },
+    });
+
+    let inStock = 0;
+    let lowStock = 0;
+    let outOfStock = 0;
+    let totalUnits = 0;
+    let stockValue = 0;
+    const lowItems: {
+      id: string;
+      title: string;
+      sku: string | null;
+      stock: number;
+      status: string;
+    }[] = [];
+
+    for (const p of products) {
+      // اگر محصول تنوع دارد، موجودی مؤثر = جمع موجودی تنوع‌ها
+      const effStock =
+        p.variants.length > 0
+          ? p.variants.reduce((s, v) => s + v.stock, 0)
+          : p.stock;
+
+      totalUnits += effStock;
+      stockValue += effStock * Number(p.price);
+
+      if (effStock <= 0) outOfStock++;
+      else if (effStock <= LOW) lowStock++;
+      else inStock++;
+
+      if (effStock <= LOW) {
+        lowItems.push({
+          id: p.id,
+          title: p.title,
+          sku: p.sku,
+          stock: effStock,
+          status: p.status,
+        });
+      }
+    }
+
+    lowItems.sort((a, b) => a.stock - b.stock);
+
+    return {
+      productCount: products.length,
+      inStock,
+      lowStock,
+      outOfStock,
+      totalUnits,
+      stockValue,
+      lowItems: lowItems.slice(0, 20),
+    };
+  }
+
+  /** گزارش مشتریان: کل، جدید، بازگشتی/بار‌اول + مشتریان برتر */
+  async customersReport() {
+    const tenantId = this.cls.get<string>('tenantId');
+    const since30 = new Date();
+    since30.setDate(since30.getDate() - 30);
+
+    const [total, new30d, spendRows] = await Promise.all([
+      this.prisma.customer.count({ where: { tenantId } }),
+      this.prisma.customer.count({
+        where: { tenantId, createdAt: { gte: since30 } },
+      }),
+      this.prisma.order.groupBy({
+        by: ['customerId'],
+        where: { tenantId, paymentStatus: 'SUCCESS' },
+        _sum: { totalAmount: true },
+        _count: { _all: true },
+      }),
+    ]);
+
+    // خریداران بار‌اول (دقیقا یک سفارش موفق) در برابر بازگشتی (دو سفارش به بالا)
+    const buyers = spendRows.length;
+    const returning = spendRows.filter((r) => r._count._all > 1).length;
+    const firstTime = buyers - returning;
+
+    // مشتریان برتر بر اساس مجموع خرید
+    const sorted = [...spendRows].sort(
+      (a, b) =>
+        Number(b._sum.totalAmount ?? 0) - Number(a._sum.totalAmount ?? 0),
+    );
+    const topIds = sorted.slice(0, 5).map((r) => r.customerId);
+    const topCustomers = await this.prisma.customer.findMany({
+      where: { id: { in: topIds } },
+      select: { id: true, fullName: true, phone: true },
+    });
+    const top = sorted.slice(0, 5).map((r) => {
+      const c = topCustomers.find((x) => x.id === r.customerId);
+      return {
+        id: r.customerId,
+        name: c?.fullName || c?.phone || '—',
+        phone: c?.phone ?? '',
+        spent: Number(r._sum.totalAmount ?? 0),
+        orders: r._count._all,
+      };
+    });
+
+    return { total, new30d, buyers, returning, firstTime, top };
+  }
+
+  /** پرفروش‌ترین محصولات بر اساس تعداد فروش (سفارش‌های پرداخت‌شده) */
+  async topProducts() {
+    const tenantId = this.cls.get<string>('tenantId');
+
+    const rows = await this.prisma.$queryRaw<
+      { id: string; title: string; qty: bigint; revenue: bigint }[]
+    >`
+      SELECT oi."productId" AS id,
+             p."title" AS title,
+             SUM(oi."quantity")::bigint AS qty,
+             SUM(oi."quantity" * oi."unitPrice")::bigint AS revenue
+      FROM "OrderItem" oi
+      JOIN "Order" o ON o."id" = oi."orderId"
+      JOIN "Product" p ON p."id" = oi."productId"
+      WHERE o."tenantId" = ${tenantId}
+        AND o."paymentStatus" = 'SUCCESS'
+      GROUP BY oi."productId", p."title"
+      ORDER BY qty DESC
+      LIMIT 8
+    `;
+
+    return rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      qty: Number(r.qty),
+      revenue: Number(r.revenue),
+    }));
+  }
+
+  // ───────────── کمکی: پر‌کردن شکاف‌های بازه‌ی زمانی ─────────────
+
+  /**
+   * ساخت آرایه‌ی پیوسته‌ی روزانه برای N روز اخیر (روزهای بدون فروش = صفر).
+   * کلیدها کاملاً بر مبنای UTC ساخته می‌شوند تا با خروجی date_trunc دیتابیس
+   * (که Prisma به‌صورت نیمه‌شب UTC برمی‌گرداند) مطابقت داشته باشد.
+   */
+  private fillDaily(
+    rows: { period: Date; revenue: bigint; orders: bigint }[],
+    days: number,
+  ) {
+    const map = new Map(
+      rows.map((r) => [
+        new Date(r.period).toISOString().slice(0, 10),
+        { revenue: Number(r.revenue), orders: Number(r.orders) },
+      ]),
+    );
+    const out: { period: string; revenue: number; orders: number }[] = [];
+    const now = new Date();
+    const cursor = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    cursor.setUTCDate(cursor.getUTCDate() - (days - 1));
+    for (let i = 0; i < days; i++) {
+      const key = cursor.toISOString().slice(0, 10);
+      const v = map.get(key);
+      out.push({ period: key, revenue: v?.revenue ?? 0, orders: v?.orders ?? 0 });
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+    return out;
+  }
+
+  /** ساخت آرایه‌ی پیوسته‌ی ماهانه برای N ماه اخیر (ماه‌های بدون فروش = صفر). UTC-محور. */
+  private fillMonthly(
+    rows: { period: Date; revenue: bigint; orders: bigint }[],
+    months: number,
+  ) {
+    const map = new Map(
+      rows.map((r) => [
+        new Date(r.period).toISOString().slice(0, 7),
+        { revenue: Number(r.revenue), orders: Number(r.orders) },
+      ]),
+    );
+    const out: { period: string; revenue: number; orders: number }[] = [];
+    const now = new Date();
+    const cursor = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (months - 1), 1),
+    );
+    for (let i = 0; i < months; i++) {
+      const key = cursor.toISOString().slice(0, 7);
+      const v = map.get(key);
+      out.push({
+        period: key + '-01',
+        revenue: v?.revenue ?? 0,
+        orders: v?.orders ?? 0,
+      });
+      cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+    }
+    return out;
+  }
 }

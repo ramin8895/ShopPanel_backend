@@ -16,4 +16,9 @@ export class AnalyticsController {
   visits() {
     return this.analyticsService.visitsByDay();
   }
+
+  @Get('reports')
+  reports() {
+    return this.analyticsService.fullReport();
+  }
 }
