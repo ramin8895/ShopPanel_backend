@@ -206,6 +206,60 @@ export class StorefrontService {
     });
   }
 
+  /**
+   * محصولات مشابه/نزدیک به عبارت جستجو.
+   * عبارت به واژه‌ها شکسته می‌شود و در عنوان، توضیح، نام دسته و نام برند
+   * جستجوی گسترده (OR) انجام می‌شود؛ سپس نتایج بر اساس میزان تطابق با
+   * عنوان رتبه‌بندی و محدود می‌شوند. برای پیشنهاد هنگام نتیجه‌ی کم/خالی.
+   */
+  async suggestProducts(tenantId: string, search: string, limit = 8) {
+    const term = (search || '').trim();
+    if (!term) return [];
+
+    // واژه‌ها (توکن‌ها)؛ توکن‌های خیلی کوتاه حذف می‌شوند مگر اینکه تنها توکن باشند
+    const all = term.split(/\s+/).filter(Boolean);
+    let tokens = all.filter((t) => t.length >= 2);
+    if (tokens.length === 0) tokens = all;
+    tokens = tokens.slice(0, 6);
+
+    const ci = (value: string) => ({
+      contains: value,
+      mode: 'insensitive' as const,
+    });
+
+    const or: any[] = [];
+    for (const tk of tokens) {
+      or.push({ title: ci(tk) });
+      or.push({ shortDescription: ci(tk) });
+      or.push({ description: ci(tk) });
+      or.push({ category: { name: ci(tk) } });
+      or.push({ brand: { name: ci(tk) } });
+    }
+
+    const candidates = await this.prisma.product.findMany({
+      where: { tenantId, status: 'ACTIVE', OR: or },
+      select: { ...StorefrontService.productCardSelect, title: true },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+
+    // رتبه‌بندی: تعداد توکن‌های موجود در عنوان + پاداش تطابق کامل عبارت
+    const lowTokens = tokens.map((t) => t.toLowerCase());
+    const lowTerm = term.toLowerCase();
+    const scored = candidates.map((p) => {
+      const title = p.title.toLowerCase();
+      let score = lowTokens.reduce(
+        (s, tk) => (title.includes(tk) ? s + 1 : s),
+        0,
+      );
+      if (title.includes(lowTerm)) score += 2;
+      return { p, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+
+    return scored.slice(0, limit).map((s) => s.p);
+  }
+
   /** انتخاب فیلدهای کارت محصول (مشترک) */
   private static productCardSelect = {
     id: true,
@@ -308,6 +362,44 @@ export class StorefrontService {
       ratingAvg: rating._avg.rating ?? 0,
       ratingCount: rating._count.rating,
     };
+  }
+
+  /**
+   * محصولات مرتبط با یک محصول (برای نمایش در صفحه‌ی جزئیات).
+   * اولویت: هم‌دسته ← هم‌برند ← جدیدترین محصولات دیگر؛ بدون تکرار و بدون خود محصول.
+   */
+  async getRelatedProducts(tenantId: string, slug: string, limit = 8) {
+    const current = await this.prisma.product.findFirst({
+      where: { tenantId, slug, status: 'ACTIVE' },
+      select: { id: true, categoryId: true, brandId: true },
+    });
+    if (!current) return [];
+
+    const picked = new Map<string, any>();
+    const add = (items: { id: string }[]) => {
+      for (const it of items) {
+        if (picked.size >= limit) break;
+        picked.set(it.id, it);
+      }
+    };
+
+    const fetch = (where: Record<string, unknown>) =>
+      this.prisma.product.findMany({
+        where: { tenantId, status: 'ACTIVE', id: { not: current.id }, ...where },
+        select: StorefrontService.productCardSelect,
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      });
+
+    // اولویت ۱: هم‌دسته
+    if (current.categoryId) add(await fetch({ categoryId: current.categoryId }));
+    // اولویت ۲: هم‌برند
+    if (picked.size < limit && current.brandId)
+      add(await fetch({ brandId: current.brandId }));
+    // تکمیل: جدیدترین محصولات دیگر
+    if (picked.size < limit) add(await fetch({}));
+
+    return Array.from(picked.values()).slice(0, limit);
   }
 
   /** نظرات تأییدشده‌ی یک محصول + خلاصه‌ی امتیاز */

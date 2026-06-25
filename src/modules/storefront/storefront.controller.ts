@@ -209,6 +209,16 @@ export class StorefrontController {
     });
   }
 
+  /** محصولات مشابه/نزدیک به عبارت جستجو (پیشنهاد هنگام نتیجه‌ی کم یا خالی) */
+  @Get('suggestions')
+  async suggestions(
+    @Headers('x-store-host') host: string,
+    @Query('search') search?: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.suggestProducts(tenantId, search ?? '');
+  }
+
   @Get('products/:slug')
   async product(
     @Headers('x-store-host') host: string,
@@ -216,6 +226,16 @@ export class StorefrontController {
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.storefront.getProduct(tenantId, slug);
+  }
+
+  /** محصولات مرتبط با یک محصول (هم‌دسته/هم‌برند) */
+  @Get('products/:slug/related')
+  async relatedProducts(
+    @Headers('x-store-host') host: string,
+    @Param('slug') slug: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getRelatedProducts(tenantId, slug);
   }
 
   // ───────────── نظرات محصول ─────────────
