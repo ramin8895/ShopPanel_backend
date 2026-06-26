@@ -42,6 +42,6 @@ export class DomainsController {
   /** کاربر می‌تواند دستی درخواست بررسی DNS بدهد */
   @Post(':id/verify')
   verify(@Param('id') id: string) {
-    return this.domainsService.verifyDns(id);
+    return this.domainsService.verifyForTenant(this.tenantId(), id);
   }
 }

@@ -74,12 +74,36 @@ export class StorefrontService {
             whatsapp: true,
             metaTitle: true,
             metaDescription: true,
+            googleSiteVerification: true,
           },
         },
       },
     });
     if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
     return tenant;
+  }
+
+  /**
+   * داده‌ی سبک برای ساخت sitemap.xml: اسلاگ محصولات، دسته‌ها و صفحات
+   * به‌همراه آخرین به‌روزرسانی. فقط موارد فعال/قابل‌نمایش.
+   */
+  async getSitemap(tenantId: string) {
+    const [products, categories, pages] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { tenantId, status: 'ACTIVE' },
+        select: { slug: true, updatedAt: true },
+        orderBy: { updatedAt: 'desc' },
+      }),
+      this.prisma.category.findMany({
+        where: { tenantId },
+        select: { slug: true },
+      }),
+      this.prisma.page.findMany({
+        where: { tenantId, isPublished: true },
+        select: { slug: true, updatedAt: true },
+      }),
+    ]);
+    return { products, categories, pages };
   }
 
   /** دسته‌بندی‌های فروشگاه */
@@ -400,6 +424,51 @@ export class StorefrontService {
     if (picked.size < limit) add(await fetch({}));
 
     return Array.from(picked.values()).slice(0, limit);
+  }
+
+  /**
+   * ثبت درخواست «خبرم کن وقتی موجود شد» برای یک محصول.
+   * حداقل یکی از ایمیل/تلفن لازم است. درخواست تکراریِ هنوز اطلاع‌داده‌نشده دوباره ثبت نمی‌شود.
+   */
+  async requestStockNotification(
+    tenantId: string,
+    slug: string,
+    data: { email?: string; phone?: string; customerId?: string },
+  ) {
+    const email = data.email?.trim() || null;
+    const phone = data.phone?.trim() || null;
+    if (!email && !phone) {
+      throw new BadRequestException('ایمیل یا شماره تماس لازم است');
+    }
+
+    const product = await this.prisma.product.findFirst({
+      where: { tenantId, slug, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!product) throw new NotFoundException('محصول پیدا نشد');
+
+    // جلوگیری از ثبت تکراری: همان مخاطب که هنوز اطلاع داده نشده
+    const existing = await this.prisma.stockNotification.findFirst({
+      where: {
+        tenantId,
+        productId: product.id,
+        notifiedAt: null,
+        ...(email ? { email } : { phone }),
+      },
+      select: { id: true },
+    });
+    if (existing) return { ok: true, alreadyRegistered: true };
+
+    await this.prisma.stockNotification.create({
+      data: {
+        tenantId,
+        productId: product.id,
+        customerId: data.customerId ?? null,
+        email,
+        phone,
+      },
+    });
+    return { ok: true, alreadyRegistered: false };
   }
 
   /** نظرات تأییدشده‌ی یک محصول + خلاصه‌ی امتیاز */

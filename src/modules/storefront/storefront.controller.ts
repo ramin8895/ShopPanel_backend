@@ -17,6 +17,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { CreateQuestionDto } from './dto/create-question.dto';
+import { NotifyStockDto } from './dto/notify-stock.dto';
 import {
   CustomerLoginDto,
   CustomerRegisterDto,
@@ -228,6 +229,13 @@ export class StorefrontController {
     return this.storefront.getProduct(tenantId, slug);
   }
 
+  /** داده‌ی sitemap (اسلاگ محصولات/دسته‌ها/صفحات) برای ساخت sitemap.xml */
+  @Get('sitemap')
+  async sitemap(@Headers('x-store-host') host: string) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getSitemap(tenantId);
+  }
+
   /** محصولات مرتبط با یک محصول (هم‌دسته/هم‌برند) */
   @Get('products/:slug/related')
   async relatedProducts(
@@ -236,6 +244,28 @@ export class StorefrontController {
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.storefront.getRelatedProducts(tenantId, slug);
+  }
+
+  /** ثبت درخواست «خبرم کن وقتی موجود شد» (احراز هویت اختیاری) */
+  @Post('products/:slug/notify-stock')
+  async notifyStock(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Param('slug') slug: string,
+    @Body() dto: NotifyStockDto,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    let customerId: string | undefined;
+    try {
+      customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    } catch {
+      customerId = undefined;
+    }
+    return this.storefront.requestStockNotification(tenantId, slug, {
+      email: dto.email,
+      phone: dto.phone,
+      customerId,
+    });
   }
 
   // ───────────── نظرات محصول ─────────────

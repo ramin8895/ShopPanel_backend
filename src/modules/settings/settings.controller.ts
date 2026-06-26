@@ -22,6 +22,7 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() whatsapp?: string;
   @IsOptional() @IsString() metaTitle?: string;
   @IsOptional() @IsString() metaDescription?: string;
+  @IsOptional() @IsString() googleSiteVerification?: string;
   @IsOptional() @IsBoolean() reviewsNeedApproval?: boolean;
   @IsOptional() @IsBoolean() loyaltyEnabled?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(100) loyaltyPercent?: number;

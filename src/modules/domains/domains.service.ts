@@ -61,11 +61,31 @@ export class DomainsService {
     };
   }
 
-  listForTenant(tenantId: string) {
-    return this.prisma.domain.findMany({
+  async listForTenant(tenantId: string) {
+    const domains = await this.prisma.domain.findMany({
       where: { tenantId },
       orderBy: { createdAt: 'desc' },
     });
+    // راهنمای DNS را برای دامنه‌های هنوز تأییدنشده ضمیمه کن تا کاربر همیشه ببیند
+    return domains.map((d) => ({
+      ...d,
+      dnsInstructions:
+        d.status === 'VERIFIED'
+          ? undefined
+          : this.buildDnsInstructions(d.domain),
+    }));
+  }
+
+  /** بررسی دستی DNS با کنترل مالکیت دامنه توسط tenant */
+  async verifyForTenant(tenantId: string, domainId: string) {
+    const record = await this.prisma.domain.findUnique({
+      where: { id: domainId },
+    });
+    if (!record || record.tenantId !== tenantId) {
+      throw new NotFoundException('دامین پیدا نشد');
+    }
+    const verified = await this.verifyDns(domainId);
+    return { verified };
   }
 
   async remove(tenantId: string, domainId: string) {

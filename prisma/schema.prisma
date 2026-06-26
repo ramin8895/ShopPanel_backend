@@ -249,6 +249,7 @@ model Product {
   questions  ProductQuestion[]
   wishlist   Wishlist[]
   variants   ProductVariant[]
+  stockNotifs StockNotification[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -402,6 +403,22 @@ model Wishlist {
   @@index([customerId])
 }
 
+// درخواست اطلاع‌رسانی هنگام موجود شدن محصول ناموجود
+model StockNotification {
+  id         String   @id @default(uuid())
+  tenantId   String
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId String? // اگر کاربر وارد شده باشد
+  email      String?
+  phone      String?
+  notifiedAt DateTime? // زمان اطلاع‌رسانی (null = هنوز اطلاع داده نشده)
+  createdAt  DateTime  @default(now())
+
+  @@index([tenantId])
+  @@index([productId])
+}
+
 // تراکنش‌های امتیاز باشگاه مشتریان (تاریخچه)
 model LoyaltyTransaction {
   id         String   @id @default(uuid())
@@ -490,6 +507,7 @@ model StoreSettings {
   whatsapp        String?
   metaTitle       String?
   metaDescription String?
+  googleSiteVerification String? // توکن تأیید Google Search Console (متا‌تگ)
   reviewsNeedApproval Boolean @default(false) // نظرات قبل از نمایش نیاز به تأیید مدیر دارند؟
   loyaltyEnabled  Boolean  @default(false) // باشگاه مشتریان فعال است؟
   loyaltyPercent  Int      @default(0) // درصد مبلغ سفارش که به امتیاز تبدیل می‌شود
