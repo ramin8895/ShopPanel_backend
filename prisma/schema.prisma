@@ -124,6 +124,8 @@ model Tenant {
   members      TenantMember[]
   shippingMethods ShippingMethod[]
   coupons      Coupon[]
+  socialPosts    SocialPost[]
+  socialSnippets SocialSnippet[]
 
   @@index([ownerId])
 }
@@ -662,4 +664,64 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([tenantId])
+}
+
+// ====================================
+// SOCIAL (استودیوی محتوای اینستاگرام — انتشار دستیِ کمکی)
+// ====================================
+
+// یک پست زمان‌بندی‌شده/پیش‌نویس برای انتشار دستی در اینستاگرام
+model SocialPost {
+  id             String           @id @default(uuid())
+  tenantId       String
+  tenant         Tenant           @relation(fields: [tenantId], references: [id])
+  platform       SocialPlatform   @default(INSTAGRAM)
+  kind           SocialPostKind   @default(POST)
+  caption        String           @default("")
+  hashtags       String           @default("")
+  images         String[] // URLهای برگشتی از uploads
+  productId      String? // محصول منبعِ تصویر (اختیاری)
+  scheduledAt    DateTime?
+  status         SocialPostStatus @default(DRAFT)
+  reminderSentAt DateTime? // زمان ارسال یادآوری (جلوگیری از ارسال دوباره)
+  publishedAt    DateTime? // زمانی که فروشنده «منتشر شد» زد
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, scheduledAt])
+}
+
+// کتابخانه‌ی قالب کپشن و مجموعه‌هشتگ
+model SocialSnippet {
+  id        String            @id @default(uuid())
+  tenantId  String
+  tenant    Tenant            @relation(fields: [tenantId], references: [id])
+  kind      SocialSnippetKind
+  title     String
+  body      String
+  createdAt DateTime          @default(now())
+
+  @@index([tenantId])
+}
+
+enum SocialPlatform {
+  INSTAGRAM
+}
+
+enum SocialPostKind {
+  POST
+  STORY
+  CAROUSEL
+}
+
+enum SocialPostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+}
+
+enum SocialSnippetKind {
+  CAPTION
+  HASHTAG_SET
 }

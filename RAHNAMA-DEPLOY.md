@@ -10,11 +10,16 @@
 
 | آدرس | چه چیزی نشان می‌دهد | پورت داخلی |
 |------|----------------------|------------|
-| `calendro.ir` | پنل فروشنده | 3000 |
-| `api.calendro.ir` | بک‌اند (API) | 4000 |
-| `*.calendro.ir` | فروشگاه هر فروشنده (مثل `myshop.calendro.ir`) | 3001 |
+| `calendro.ir` | پنل فروشنده | 3100 |
+| `api.calendro.ir` | بک‌اند (API) | 4100 |
+| `*.calendro.ir` | فروشگاه هر فروشنده (مثل `myshop.calendro.ir`) | 3101 |
 
 هر فروشنده یک **ساب‌دامین** می‌گیرد و با wildcard، فروشگاهش بلافاصله مستقل بالا می‌آید.
+
+> ⚠️ **این سرور یک پروژه‌ی دیگر (React) هم دارد.** برای همین پورت‌های داخلی
+> به **4100/3100/3101** تغییر کرده‌اند (به‌جای 4000/3000/3001) تا با آن تداخل
+> نداشته باشند. اگر Postgres/Nginx از قبل نصب‌اند، مراحل نصبشان را رد کن.
+> **کانفیگ nginx پروژه‌ی دیگر را حذف نکن**؛ فقط سه فایل جدید ما را اضافه کن.
 
 ---
 
@@ -69,6 +74,10 @@ git push -u origin main
 
 رکورد `*` یعنی هر ساب‌دامینی (مثل `myshop.calendro.ir`) به سرور می‌رسد.
 
+> چون سرورت عوض شده، اگر این رکوردها از قبل هستند فقط **مقدار (Value) هر چهار
+> رکورد A را به IP سرور جدید تغییر بده**. با `ping api.calendro.ir` مطمئن شو
+> به IP جدید می‌رسد (ممکن است به‌خاطر کش DNS کمی طول بکشد).
+
 > انتشار DNS ممکن است از چند دقیقه تا چند ساعت طول بکشد. بعداً با
 > `ping api.calendro.ir` (از کامپیوترت) چک می‌کنی که به IP درست می‌رسد.
 
@@ -88,16 +97,18 @@ ssh root@SERVER_IP
 
 # بخش ۳ — نصب نرم‌افزارهای پایه (روی سرور)
 
-این بلاک را تکه‌تکه یا یکجا اجرا کن:
+این بلاک را تکه‌تکه یا یکجا اجرا کن.
+> چون سرور از قبل استفاده می‌شود، بعضی از این‌ها نصب‌اند. هرکدام نصب بود
+> ردش کن. برای بررسی: `node -v`، `psql --version`، `nginx -v`، `pm2 -v`.
 
 ```bash
 # به‌روزرسانی سیستم
 apt update && apt -y upgrade
 
-# ابزار پایه
+# ابزار پایه (اگر nginx از پروژه‌ی دیگر نصب است، تکرارش بی‌ضرر است)
 apt -y install curl git nginx ufw
 
-# Node.js نسخه ۲۰
+# Node.js نسخه ۲۰ (اگر نسخه‌ی دیگری نصب است و پروژه‌ی دیگر به آن وابسته است، احتیاط کن)
 curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
 apt -y install nodejs
 node -v   # باید v20.x نشان دهد
@@ -105,8 +116,8 @@ node -v   # باید v20.x نشان دهد
 # PM2 (مدیر پروسه)
 npm i -g pm2
 
-# PostgreSQL (دیتابیس)
-apt -y install postgresql postgresql-contrib
+# PostgreSQL — تو از قبل نصب کرده‌ای؛ این خط را رد کن مگر نصب نباشد
+# apt -y install postgresql postgresql-contrib
 
 # Certbot (گواهی SSL رایگان)
 apt -y install certbot python3-certbot-nginx
@@ -158,7 +169,7 @@ nano /var/www/calendro/saas-store-backend/.env
 
 ```env
 DATABASE_URL="postgresql://calendro:CHANGE_ME@127.0.0.1:5432/saas_store?schema=public"
-PORT=4000
+PORT=4100
 NODE_ENV=production
 PLATFORM_DOMAIN=calendro.ir
 JWT_SECRET=CHANGE_ME_LONG_RANDOM
@@ -170,6 +181,11 @@ ACME_EMAIL=you@calendro.ir
 ```
 
 برای ساختن یک JWT_SECRET قوی، در یک ترمینال دیگر بزن: `openssl rand -hex 32` و نتیجه را جای `CHANGE_ME_LONG_RANDOM` بگذار.
+
+> ⚠️ **رمز دیتابیس با کاراکتر خاص:** اگر رمز Postgres شامل `@ : / ? # %` باشد،
+> باید در `DATABASE_URL` به‌صورت URL-encode نوشته شود — مثلاً `@` → `%40`.
+> در غیر این صورت خطای `P1000 Authentication failed` می‌گیری حتی با رمز درست.
+> ساده‌ترین کار: رمزی بگذار که فقط حروف و عدد باشد.
 
 ذخیره در nano: `Ctrl+O` بعد `Enter`، خروج: `Ctrl+X`.
 
@@ -234,9 +250,9 @@ pm2 status         # باید هر سه سرویس "online" باشند
 
 تست داخلی (روی سرور):
 ```bash
-curl -s http://127.0.0.1:4000/api/storefront/info -H "x-store-host: x"   # باید JSON بدهد
-curl -s http://127.0.0.1:3000 | head -c 100   # پنل
-curl -s http://127.0.0.1:3001 | head -c 100   # استورفرانت
+curl -s http://127.0.0.1:4100/api/storefront/info -H "x-store-host: x"   # باید JSON بدهد
+curl -s http://127.0.0.1:3100 | head -c 100   # پنل
+curl -s http://127.0.0.1:3101 | head -c 100   # استورفرانت
 ```
 
 ---
@@ -249,10 +265,17 @@ cp calendro.ir.conf api.calendro.ir.conf wildcard.calendro.ir.conf /etc/nginx/si
 ln -sf /etc/nginx/sites-available/calendro.ir.conf          /etc/nginx/sites-enabled/
 ln -sf /etc/nginx/sites-available/api.calendro.ir.conf      /etc/nginx/sites-enabled/
 ln -sf /etc/nginx/sites-available/wildcard.calendro.ir.conf /etc/nginx/sites-enabled/
-rm -f /etc/nginx/sites-enabled/default
 
 mkdir -p /var/www/certbot
 ```
+
+> ⚠️ **کانفیگ پروژه‌ی دیگر را دست نزن.** فقط سه فایل بالا را اضافه می‌کنی؛
+> چون nginx بر اساس `server_name` مسیریابی می‌کند، دامنه‌ی calendro.ir در کنار
+> دامنه‌ی پروژه‌ی دیگر بدون تداخل کار می‌کند. **`default` را فقط اگر پروژه‌ی
+> دیگر به آن وابسته نیست** حذف کن؛ در غیر این صورت این خط را نزن:
+> `rm -f /etc/nginx/sites-enabled/default`
+>
+> فهرست کانفیگ‌های فعلی: `ls -l /etc/nginx/sites-enabled/`
 
 > هنوز `nginx -t` نزن — کانفیگ‌ها به گواهی SSL ارجاع می‌دهند که در بخش بعد ساخته می‌شود.
 
