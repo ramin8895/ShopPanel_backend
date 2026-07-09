@@ -36,6 +36,7 @@ import { ShippingModule } from './modules/shipping/shipping.module';
 import { CouponsModule } from './modules/coupons/coupons.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { SocialModule } from './modules/social/social.module';
+import { HomeSectionsModule } from './modules/home-sections/home-sections.module';
 
 @Module({
   imports: [
@@ -87,6 +88,7 @@ import { SocialModule } from './modules/social/social.module';
     CouponsModule,
     NotificationsModule,
     SocialModule,
+    HomeSectionsModule,
     // ماژول‌های بعدی: PlansModule, UsersModule (admin)
   ],
   providers: [

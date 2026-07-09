@@ -126,6 +126,7 @@ model Tenant {
   coupons      Coupon[]
   socialPosts    SocialPost[]
   socialSnippets SocialSnippet[]
+  homeSections   HomeSection[]
 
   @@index([ownerId])
 }
@@ -724,4 +725,49 @@ enum SocialPostStatus {
 enum SocialSnippetKind {
   CAPTION
   HASHTAG_SET
+}
+
+// ====================================
+// HOME BUILDER (بخش‌های قابل‌تعریف صفحه‌ی اصلی فروشگاه)
+// ====================================
+
+// یک بخش از صفحه‌ی اصلی (استوری، شگفت‌انگیز، بنر، برند، ...)
+model HomeSection {
+  id        String            @id @default(uuid())
+  tenantId  String
+  tenant    Tenant            @relation(fields: [tenantId], references: [id])
+  type      HomeSectionType
+  title     String? // عنوان نمایشی بخش (اختیاری)
+  isActive  Boolean           @default(true)
+  sortOrder Int               @default(0)
+  // تنظیمات خاص هر نوع: AMAZING={endsAt,bg} | CATEGORY_BOXES={categorySlugs[]}
+  config    Json?
+  items     HomeSectionItem[]
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([tenantId])
+}
+
+// آیتم دستی یک بخش (استوری/بنر/لوگوی برند)
+model HomeSectionItem {
+  id        String      @id @default(uuid())
+  sectionId String
+  section   HomeSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  imageUrl  String?
+  title     String?
+  subtitle  String?
+  link      String?
+  sortOrder Int         @default(0)
+
+  @@index([sectionId])
+}
+
+enum HomeSectionType {
+  STORIES // استوری‌های دایره‌ای بالای صفحه
+  AMAZING // پیشنهاد شگفت‌انگیز (محصولات تخفیف‌دار + تایمر)
+  BANNER_GRID // گرید بنر تبلیغاتی (۱ تا ۴ بنر)
+  BRAND_STRIP // نوار برندهای محبوب
+  CATEGORY_BOXES // جعبه‌های دسته‌بندی (هر جعبه ۴ محصول از یک دسته)
+  BEST_SELLERS // پرفروش‌ترین کالاها (خودکار از سفارش‌ها)
 }

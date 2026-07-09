@@ -304,50 +304,119 @@ export class StorefrontService {
    * دسته‌بندی‌های اصلی (با عکس و تعداد محصول)، محصولات تخفیف‌دار، و جدیدترین‌ها.
    */
   async getHome(tenantId: string) {
-    const [slides, categories, discountCandidates, newest] = await Promise.all([
-      this.prisma.slide.findMany({
-        where: { tenantId, isActive: true },
-        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
-        select: {
-          id: true,
-          imageUrl: true,
-          title: true,
-          subtitle: true,
-          link: true,
-          ctaText: true,
-        },
-      }),
-      this.prisma.category.findMany({
-        where: { tenantId, parentId: null },
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-          imageUrl: true,
-          _count: { select: { products: true } },
-        },
-      }),
-      // محصولاتی که compareAtPrice دارند؛ مقایسه‌ی دو ستون در JS انجام می‌شود
-      this.prisma.product.findMany({
-        where: { tenantId, status: 'ACTIVE', compareAtPrice: { not: null } },
-        select: StorefrontService.productCardSelect,
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-      }),
-      this.prisma.product.findMany({
-        where: { tenantId, status: 'ACTIVE' },
-        select: StorefrontService.productCardSelect,
-        orderBy: { createdAt: 'desc' },
-        take: 8,
-      }),
-    ]);
+    const [slides, categories, discountCandidates, newest, rawSections] =
+      await Promise.all([
+        this.prisma.slide.findMany({
+          where: { tenantId, isActive: true },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+          select: {
+            id: true,
+            imageUrl: true,
+            title: true,
+            subtitle: true,
+            link: true,
+            ctaText: true,
+          },
+        }),
+        this.prisma.category.findMany({
+          where: { tenantId, parentId: null },
+          orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            imageUrl: true,
+            _count: { select: { products: true } },
+          },
+        }),
+        // محصولاتی که compareAtPrice دارند؛ مقایسه‌ی دو ستون در JS انجام می‌شود
+        this.prisma.product.findMany({
+          where: { tenantId, status: 'ACTIVE', compareAtPrice: { not: null } },
+          select: StorefrontService.productCardSelect,
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        }),
+        this.prisma.product.findMany({
+          where: { tenantId, status: 'ACTIVE' },
+          select: StorefrontService.productCardSelect,
+          orderBy: { createdAt: 'desc' },
+          take: 8,
+        }),
+        // بخش‌های قابل‌تعریف صفحه‌ی اصلی (صفحه‌ساز پنل)
+        this.prisma.homeSection.findMany({
+          where: { tenantId, isActive: true },
+          orderBy: { sortOrder: 'asc' },
+          include: { items: { orderBy: { sortOrder: 'asc' } } },
+        }),
+      ]);
 
     const discounted = discountCandidates
       .filter((p) => Number(p.compareAtPrice) > Number(p.price))
       .slice(0, 10);
 
-    return { slides, categories, discounted, newest };
+    // داده‌ی پویا برای بخش‌هایی که به آن نیاز دارند
+    const sections = await Promise.all(
+      rawSections.map(async (s) => {
+        let data: unknown = null;
+        if (s.type === 'AMAZING') {
+          data = discounted;
+        } else if (s.type === 'BEST_SELLERS') {
+          data = await this.bestSellers(tenantId);
+        } else if (s.type === 'CATEGORY_BOXES') {
+          const slugs: string[] = Array.isArray((s.config as any)?.categorySlugs)
+            ? (s.config as any).categorySlugs.slice(0, 4)
+            : [];
+          data = await Promise.all(
+            slugs.map(async (slug) => {
+              const category = await this.prisma.category.findFirst({
+                where: { tenantId, slug },
+                select: { name: true, slug: true },
+              });
+              if (!category) return null;
+              const products = await this.prisma.product.findMany({
+                where: { tenantId, status: 'ACTIVE', category: { slug } },
+                select: StorefrontService.productCardSelect,
+                orderBy: { createdAt: 'desc' },
+                take: 4,
+              });
+              return { category, products };
+            }),
+          ).then((boxes) => boxes.filter(Boolean));
+        }
+        return {
+          id: s.id,
+          type: s.type,
+          title: s.title,
+          config: s.config,
+          items: s.items,
+          data,
+        };
+      }),
+    );
+
+    return { slides, categories, discounted, newest, sections };
+  }
+
+  /** پرفروش‌ترین محصولات بر اساس مجموع تعداد در آیتم‌های سفارش */
+  private async bestSellers(tenantId: string, limit = 12) {
+    const grouped = await this.prisma.orderItem.groupBy({
+      by: ['productId'],
+      where: { order: { tenantId, status: { not: 'CANCELLED' } } },
+      _sum: { quantity: true },
+      orderBy: { _sum: { quantity: 'desc' } },
+      take: limit,
+    });
+    const ids = grouped
+      .map((g) => g.productId)
+      .filter((id): id is string => !!id);
+    if (ids.length === 0) return [];
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: ids }, status: 'ACTIVE' },
+      select: StorefrontService.productCardSelect,
+    });
+    // حفظ ترتیب پرفروشی
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return ids.map((id) => byId.get(id)).filter(Boolean);
   }
 
   /** جزئیات یک محصول با اسلاگ (به‌همراه خلاصه‌ی امتیاز) */
