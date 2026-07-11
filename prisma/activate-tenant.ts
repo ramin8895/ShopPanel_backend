@@ -28,7 +28,7 @@ async function main() {
   });
 
   console.log(
-    `✅ فروشگاه «${updated.name}» (${subdomain}.calendro.ir) فعال شد. status=${updated.status}`,
+    `✅ فروشگاه «${updated.name}» (${subdomain}.nexcart.ir) فعال شد. status=${updated.status}`,
   );
 }
 

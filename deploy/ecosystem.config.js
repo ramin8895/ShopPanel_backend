@@ -3,42 +3,41 @@
 // اجرا: pm2 start deploy/ecosystem.config.js
 // ذخیره برای بوت خودکار: pm2 save && pm2 startup
 //
-// فرض: هر سه ریپو زیر /var/www/calendro/ کلون شده‌اند:
-//   /var/www/calendro/saas-store-backend
-//   /var/www/calendro/saas-store-frontend   (پنل)
-//   /var/www/calendro/storefront-step1       (استورفرانت)
+// فرض: هر سه ریپو زیر /var/www/nexcart/ کلون شده‌اند:
+//   /var/www/nexcart/saas-store-backend
+//   /var/www/nexcart/saas-store-frontend   (پنل)
+//   /var/www/nexcart/storefront-step1       (استورفرانت)
 
-// پورت‌ها: 4100 (API) / 3100 (پنل) / 3101 (استورفرانت)
-// این‌ها به‌جای 4000/3000/3001 انتخاب شدند چون پروژه‌ی دیگرِ روی سرور
-// از آن پورت‌ها استفاده می‌کند. پورت API از PORT در .env هم خوانده می‌شود.
-const BASE = '/var/www/calendro';
+// پورت‌ها: 4000 (API) / 3000 (پنل) / 3001 (استورفرانت)
+// سرور اختصاصی همین پروژه است؛ پورت‌های استاندارد استفاده می‌شود.
+const BASE = '/var/www/nexcart';
 
 module.exports = {
   apps: [
     {
-      name: 'calendro-api',
+      name: 'nexcart-api',
       cwd: `${BASE}/saas-store-backend`,
       script: 'dist/main.js',
-      env: { NODE_ENV: 'production', PORT: 4100 },
+      env: { NODE_ENV: 'production', PORT: 4000 },
       instances: 1,
       autorestart: true,
       max_memory_restart: '500M',
     },
     {
-      name: 'calendro-panel',
+      name: 'nexcart-panel', // پشت dash.nexcart.ir (nginx)
       cwd: `${BASE}/saas-store-frontend`,
       script: 'node_modules/next/dist/bin/next',
-      args: 'start -p 3100',
+      args: 'start -p 3000',
       env: { NODE_ENV: 'production' },
       instances: 1,
       autorestart: true,
       max_memory_restart: '500M',
     },
     {
-      name: 'calendro-storefront',
+      name: 'nexcart-storefront',
       cwd: `${BASE}/storefront-step1`,
       script: 'node_modules/next/dist/bin/next',
-      args: 'start -p 3101',
+      args: 'start -p 3001',
       env: { NODE_ENV: 'production' },
       instances: 1,
       autorestart: true,

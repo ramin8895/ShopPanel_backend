@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# deploy.sh — به‌روزرسانی کامل calendro.ir روی سرور
+# deploy.sh — به‌روزرسانی کامل nexcart.ir روی سرور
 # هر سه اپ را به آخرین نسخه می‌برد: pull → install → (بک‌اند: migrate) → build → restart
 #
 # اجرا روی سرور:  bash deploy/scripts/deploy.sh
@@ -10,11 +10,11 @@
 
 set -euo pipefail
 
-# مسیر و نام واقعی پوشه‌ها (در صورت نیاز با env override کن)
-BASE="${CALENDRO_BASE:-/var/www/calendro}"
-BACKEND_DIR="${BACKEND_DIR:-$BASE/ShopPanel_backend}"
-PANEL_DIR="${PANEL_DIR:-$BASE/ShopPanel}"
-STOREFRONT_DIR="${STOREFRONT_DIR:-$BASE/ShopPanel_storefront}"
+# مسیر و نام واقعی پوشه‌ها (باید با RAHNAMA-DEPLOY.md بخش ۶ یکی باشد؛ در صورت نیاز با env override کن)
+BASE="${NEXCART_BASE:-/var/www/nexcart}"
+BACKEND_DIR="${BACKEND_DIR:-$BASE/saas-store-backend}"
+PANEL_DIR="${PANEL_DIR:-$BASE/saas-store-frontend}"
+STOREFRONT_DIR="${STOREFRONT_DIR:-$BASE/storefront-step1}"
 BRANCH="${BRANCH:-main}"
 
 # به‌روزرسانی امن یک ریپو به آخرین origin/$BRANCH

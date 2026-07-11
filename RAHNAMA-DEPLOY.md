@@ -1,8 +1,10 @@
-# راهنمای کامل راه‌اندازی calendro.ir از صفر
+# راهنمای کامل راه‌اندازی nexcart.ir از صفر
 
-این فایل قدم‌به‌قدم و با جزئیات کامل است. فرض: یک سرور **Ubuntu 22.04/24.04 کاملاً خالی** داری و دامین **calendro.ir** را هم داری.
+این فایل قدم‌به‌قدم و با جزئیات کامل است. فرض: یک سرور **Ubuntu 22.04/24.04 کاملاً خالی و اختصاصی** داری (فقط برای همین پروژه) و دامین **nexcart.ir** را هم داری.
 
 > در همه‌ی دستورها، هرجا `SERVER_IP` دیدی با IP واقعی سرورت، و هرجا `CHANGE_ME` دیدی با یک رمز قوی جایگزین کن.
+
+> ⚠️ **نکته‌ی مهم درباره‌ی پیست کردن دستورها:** دستورهای چندخطی (با `\` در آخر خط) گاهی هنگام پیست در ترمینال خراب می‌شوند و هر خط جدا اجرا می‌شود. اگر دستوری خطای عجیب داد (`command not found`)، آن را **تک‌خطی** دوباره بزن یا در یک فایل اسکریپت بنویس و اجرا کن (نمونه‌ها را در ادامه می‌بینی).
 
 ---
 
@@ -10,60 +12,40 @@
 
 | آدرس | چه چیزی نشان می‌دهد | پورت داخلی |
 |------|----------------------|------------|
-| `calendro.ir` | پنل فروشنده | 3100 |
-| `api.calendro.ir` | بک‌اند (API) | 4100 |
-| `*.calendro.ir` | فروشگاه هر فروشنده (مثل `myshop.calendro.ir`) | 3101 |
+| `nexcart.ir` (+ `www`) | لندینگ‌پیج (استاتیک، بدون Node) | — (nginx مستقیم) |
+| `dash.nexcart.ir` | پنل فروشنده (داشبورد) | 3000 |
+| `api.nexcart.ir` | بک‌اند (API) | 4000 |
+| `*.nexcart.ir` | فروشگاه هر فروشنده (مثل `myshop.nexcart.ir`) | 3001 |
 
 هر فروشنده یک **ساب‌دامین** می‌گیرد و با wildcard، فروشگاهش بلافاصله مستقل بالا می‌آید.
-
-> ⚠️ **این سرور یک پروژه‌ی دیگر (React) هم دارد.** برای همین پورت‌های داخلی
-> به **4100/3100/3101** تغییر کرده‌اند (به‌جای 4000/3000/3001) تا با آن تداخل
-> نداشته باشند. اگر Postgres/Nginx از قبل نصب‌اند، مراحل نصبشان را رد کن.
-> **کانفیگ nginx پروژه‌ی دیگر را حذف نکن**؛ فقط سه فایل جدید ما را اضافه کن.
+`dash.nexcart.ir` هم چون یک ساب‌دامین معمولی است، هم DNS و هم گواهی SSلِ wildcard را
+با فروشگاه‌ها مشترک است — رکورد یا گواهی جداگانه لازم ندارد.
 
 ---
 
 # بخش ۰ — کارهای روی کامپیوتر خودت (ویندوز)
 
-کد بک‌اند و پنل از قبل روی گیت‌هاب push شده‌اند. فقط **استورفرانت** ریموت ندارد و باید یک‌بار آن را روی گیت‌هاب بگذاری.
-
-### ۰.۱) ساخت ریپوی استورفرانت روی گیت‌هاب
-1. به https://github.com/new برو.
-2. Repository name را بگذار: `ShopPanel_storefront`
-3. **هیچ تیکی نزن** (نه README، نه gitignore، نه license) — باید خالی باشد.
-4. روی **Create repository** بزن.
-
-### ۰.۲) push استورفرانت
-در پوشه‌ی استورفرانت (همین الان شاخه‌اش `main` و ریموتش تنظیم شده) این را اجرا کن:
+قبل از هر چیز، مطمئن شو کد فعلی (شامل آخرین تغییرات) روی گیت‌هاب push شده — وگرنه `git clone` روی سرور نسخه‌ی قدیمی را می‌آورد.
 
 ```bash
-cd D:/app/shops/storefront-step1
-git push -u origin main
+cd D:/app/shops/saas-store-backend  && git add -A && git commit -m "update" && git push
+cd D:/app/shops/saas-store-frontend && git add -A && git commit -m "update" && git push
+cd D:/app/shops/storefront-step1    && git add -A && git commit -m "update" && git push
 ```
 
-اگر خطای «remote not found» داد یعنی اسم ریپو فرق دارد؛ با این اصلاح کن:
-```bash
-git remote set-url origin https://github.com/ramin8895/ShopPanel_storefront.git
-git push -u origin main
-```
+اگر ریپوها **private** هستند، کلون روی سرور نیاز به توکن دارد. ساده‌ترین راه: هر سه را **public** کن (صفحه‌ی ریپو → Settings → Danger Zone → Change visibility → Public). اگر نمی‌خواهی public شوند، «پیوست A» انتهای فایل را ببین.
 
-### ۰.۳) عمومی‌کردن سه ریپو (ساده‌ترین راه برای کلون روی سرور)
-اگر ریپوها **private** باشند، کلون روی سرور نیاز به توکن دارد. ساده‌ترین کار این است که هر سه را **public** کنی:
-
-برای هرکدام: صفحه‌ی ریپو در گیت‌هاب → **Settings** → پایین صفحه **Danger Zone** → **Change visibility** → Public.
-
-سه ریپو:
-- `ramin8895/ShopPanel_backend`
-- `ramin8895/ShopPanel`
-- `ramin8895/ShopPanel_storefront`
-
-> اگر نمی‌خواهی public شوند، بخش «پیوست A» انتهای فایل را برای کلون با توکن ببین.
+> **لندینگ‌پیج** (`saas-store-landing`) فعلاً ریپوی گیت ندارد — فقط ۳ فایل استاتیک
+> است (`index.html`, `styles.css`, `script.js`). ساده‌ترین کار: همین سه فایل را
+> مستقیم با `scp` به سرور بفرستی (بخش ۶ توضیح می‌دهد). اگر می‌خواهی بعداً هم با
+> `git pull` آپدیتش کنی، یک ریپوی خالی جدید در گیت‌هاب بساز، این پوشه را push کن،
+> و در بخش ۶ به‌جای `scp` از آن `git clone` کن.
 
 ---
 
 # بخش ۱ — تنظیم DNS
 
-در پنل مدیریت دامین calendro.ir این چهار رکورد را بساز (با IP سرورت):
+در پنل مدیریت دامین nexcart.ir این چهار رکورد را بساز (با IP سرور جدید):
 
 | Type | Name | Value | TTL |
 |------|------|-------|-----|
@@ -72,43 +54,58 @@ git push -u origin main
 | A | `api` | SERVER_IP | پیش‌فرض |
 | A | `*`   | SERVER_IP | پیش‌فرض |
 
-رکورد `*` یعنی هر ساب‌دامینی (مثل `myshop.calendro.ir`) به سرور می‌رسد.
+رکورد `*` یعنی هر ساب‌دامینی (مثل `myshop.nexcart.ir`) به سرور می‌رسد.
 
-> چون سرورت عوض شده، اگر این رکوردها از قبل هستند فقط **مقدار (Value) هر چهار
-> رکورد A را به IP سرور جدید تغییر بده**. با `ping api.calendro.ir` مطمئن شو
-> به IP جدید می‌رسد (ممکن است به‌خاطر کش DNS کمی طول بکشد).
+> اگر این رکوردها از سرور قبلی مانده‌اند، فقط **مقدار (Value) هر چهار رکورد را به IP سرور جدید تغییر بده**.
 
-> انتشار DNS ممکن است از چند دقیقه تا چند ساعت طول بکشد. بعداً با
-> `ping api.calendro.ir` (از کامپیوترت) چک می‌کنی که به IP درست می‌رسد.
+> ⚠️ **اگر از Cloudflare استفاده می‌کنی**: هنگام گرفتن گواهی SSL (بخش ۸)، پراکسی (ابر نارنجی 🟠) باید موقتاً خاموش باشد (خاکستری ⚪ / «DNS only»)، وگرنه certbot با خطای ۵۲۲ مواجه می‌شود چون نمی‌تواند مستقیم به سرور برسد.
+
+انتشار DNS ممکن است چند دقیقه تا چند ساعت طول بکشد. از کامپیوترت با `ping api.nexcart.ir` مطمئن شو به IP درست می‌رسد.
 
 ---
 
 # بخش ۲ — اتصال به سرور
 
-از کامپیوترت (PowerShell یا ترمینال) با رمز root که از فروشنده‌ی سرور گرفتی:
-
 ```bash
 ssh root@SERVER_IP
 ```
+اولین بار «yes» تایپ کن و رمز را وارد کن. از اینجا به بعد، همه‌ی دستورها **روی سرور** اجرا می‌شوند.
 
-اولین بار «yes» را تایپ کن و رمز را وارد کن. حالا داخل سرور هستی. **همه‌ی دستورهای بخش‌های بعد، روی سرور اجرا می‌شوند** (مگر اینکه خلافش گفته شود).
+> 💡 **میانبر:** بخش‌های ۳ تا ۵ (نصب Node/PM2/Nginx/Postgres/Certbot + ساخت دیتابیس) را می‌توانی با یک اسکریپت آماده هم انجام دهی — اما چون کد هنوز روی سرور نیست، اول باید `deploy/scripts/setup-server.sh` را دستی روی سرور بسازی (کپی محتوایش) یا صبر کنی تا در بخش ۶ کد کلون شود و بعد اجرا کنی: `bash deploy/scripts/setup-server.sh`. برای همین در ادامه دستی هم توضیح داده شده.
 
 ---
 
-# بخش ۳ — نصب نرم‌افزارهای پایه (روی سرور)
+# بخش ۳ — بررسی RAM و ساخت Swap (مهم، قبل از هر نصبی)
 
-این بلاک را تکه‌تکه یا یکجا اجرا کن.
-> چون سرور از قبل استفاده می‌شود، بعضی از این‌ها نصب‌اند. هرکدام نصب بود
-> ردش کن. برای بررسی: `node -v`، `psql --version`، `nginx -v`، `pm2 -v`.
+اگر سرور کم‌حافظه است (کمتر از ۲ گیگ RAM)، `npm install`/`npm run build` با خطای `Killed` (OOM) شکست می‌خورند. اول چک کن:
 
 ```bash
-# به‌روزرسانی سیستم
-apt update && apt -y upgrade
+free -h
+```
 
-# ابزار پایه (اگر nginx از پروژه‌ی دیگر نصب است، تکرارش بی‌ضرر است)
+اگر ستون `total` زیر ۲ گیگ بود، همین الان یک swap ۴ گیگی بساز (بی‌ضرر است حتی اگر لازم نشود):
+
+```bash
+fallocate -l 4G /swapfile
+chmod 600 /swapfile
+mkswap /swapfile
+swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab
+sysctl vm.swappiness=20
+echo 'vm.swappiness=20' >> /etc/sysctl.conf
+free -h
+```
+حالا باید ردیف `Swap` مقدار ۴ گیگ نشان دهد.
+
+---
+
+# بخش ۴ — نصب نرم‌افزارهای پایه
+
+```bash
+apt update && apt -y upgrade
 apt -y install curl git nginx ufw
 
-# Node.js نسخه ۲۰ (اگر نسخه‌ی دیگری نصب است و پروژه‌ی دیگر به آن وابسته است، احتیاط کن)
+# Node.js نسخه ۲۰
 curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
 apt -y install nodejs
 node -v   # باید v20.x نشان دهد
@@ -116,8 +113,8 @@ node -v   # باید v20.x نشان دهد
 # PM2 (مدیر پروسه)
 npm i -g pm2
 
-# PostgreSQL — تو از قبل نصب کرده‌ای؛ این خط را رد کن مگر نصب نباشد
-# apt -y install postgresql postgresql-contrib
+# PostgreSQL
+apt -y install postgresql postgresql-contrib
 
 # Certbot (گواهی SSL رایگان)
 apt -y install certbot python3-certbot-nginx
@@ -130,118 +127,135 @@ ufw --force enable
 
 ---
 
-# بخش ۴ — ساخت دیتابیس
+# بخش ۵ — ساخت دیتابیس
 
 ```bash
 sudo -u postgres psql
 ```
 
-داخل خط فرمان postgres (که با `postgres=#` شروع می‌شود) این سه خط را بزن
-(رمز `CHANGE_ME` را عوض کن و **یادداشتش کن**):
+داخل خط فرمان postgres (که با `postgres=#` شروع می‌شود) این دو خط را بزن — رمز را با یک رمز **فقط شامل حروف و عدد** جایگزین کن و یادداشتش کن:
 
 ```sql
-CREATE ROLE calendro LOGIN PASSWORD 'CHANGE_ME';
-CREATE DATABASE saas_store OWNER calendro;
+CREATE ROLE nexcart LOGIN PASSWORD 'CHANGE_ME';
+CREATE DATABASE saas_store OWNER nexcart;
 \q
 ```
 
+> ⚠️ اگر رمز شامل کاراکترهای خاص (`@ : / ? # %`) باشد، باید در `DATABASE_URL` به‌صورت URL-encode نوشته شود (مثلاً `@` → `%40`)، وگرنه خطای `P1000 Authentication failed` می‌گیری حتی با رمز درست. ساده‌ترین راه: رمز را فقط حروف/عدد بگذار.
+
 ---
 
-# بخش ۵ — گرفتن کد و تنظیم env
+# بخش ۶ — گرفتن کد و تنظیم env
 
 ```bash
-# پوشه‌ی پروژه
-mkdir -p /var/www/calendro && cd /var/www/calendro
+mkdir -p /var/www/nexcart && cd /var/www/nexcart
 
-# کلون هر سه ریپو
 git clone https://github.com/ramin8895/ShopPanel_backend.git    saas-store-backend
 git clone https://github.com/ramin8895/ShopPanel.git            saas-store-frontend
 git clone https://github.com/ramin8895/ShopPanel_storefront.git storefront-step1
+mkdir -p saas-store-landing
 ```
 
-### ۵.۱) فایل env بک‌اند
+> اگر خطای اتصال به گیت‌هاب گرفتی (timeout)، سرور به گیت‌هاب دسترسی ندارد — با `curl -sI https://github.com` چک کن. اگر این سرور را «چون به گیت دسترسی دارد» خریدی، این نباید رخ دهد؛ اگر رخ داد، DNS سرور را چک کن: `echo -e "nameserver 8.8.8.8\nnameserver 1.1.1.1" > /etc/resolv.conf`
+
+### ۶.۰) لندینگ‌پیج (از ویندوز، نه روی سرور)
+
+چون لندینگ ریپوی گیت ندارد، سه فایلش را مستقیم از کامپیوترت با `scp` بفرست
+(این دستور را در PowerShell/Git Bash خودِ ویندوز بزن، نه داخل SSH سرور):
 
 ```bash
-nano /var/www/calendro/saas-store-backend/.env
+scp D:/app/shops/saas-store-landing/index.html \
+    D:/app/shops/saas-store-landing/styles.css \
+    D:/app/shops/saas-store-landing/script.js \
+    root@SERVER_IP:/var/www/nexcart/saas-store-landing/
+```
+(اگر دستور چندخطی خطا داد، هر سه فایل را با `-r` یک‌جا بفرست: `scp -r D:/app/shops/saas-store-landing/* root@SERVER_IP:/var/www/nexcart/saas-store-landing/`)
+
+### ۶.۱) فایل env بک‌اند
+
+```bash
+nano /var/www/nexcart/saas-store-backend/.env
 ```
 
-این محتوا را بگذار (رمز دیتابیس و JWT را عوض کن):
+این محتوا را بگذار (رمز دیتابیس و JWT را با مقادیر واقعی جایگزین کن):
 
 ```env
-DATABASE_URL="postgresql://calendro:CHANGE_ME@127.0.0.1:5432/saas_store?schema=public"
-PORT=4100
+DATABASE_URL="postgresql://nexcart:CHANGE_ME@127.0.0.1:5432/saas_store?schema=public"
+PORT=4000
 NODE_ENV=production
-PLATFORM_DOMAIN=calendro.ir
+PLATFORM_DOMAIN=nexcart.ir
 JWT_SECRET=CHANGE_ME_LONG_RANDOM
 JWT_EXPIRES_IN=7d
-PUBLIC_BASE_URL=https://api.calendro.ir
-FRONTEND_URL=https://calendro.ir
+PUBLIC_BASE_URL=https://api.nexcart.ir
+FRONTEND_URL=https://dash.nexcart.ir
 SERVER_IP=SERVER_IP
-ACME_EMAIL=you@calendro.ir
+ACME_EMAIL=you@nexcart.ir
 ```
+(`FRONTEND_URL` باید `dash.nexcart.ir` باشد — همانجایی که پنل واقعاً سرو می‌شود؛
+ریشه‌ی `nexcart.ir` لندینگ‌پیج است، نه پنل.)
 
-برای ساختن یک JWT_SECRET قوی، در یک ترمینال دیگر بزن: `openssl rand -hex 32` و نتیجه را جای `CHANGE_ME_LONG_RANDOM` بگذار.
-
-> ⚠️ **رمز دیتابیس با کاراکتر خاص:** اگر رمز Postgres شامل `@ : / ? # %` باشد،
-> باید در `DATABASE_URL` به‌صورت URL-encode نوشته شود — مثلاً `@` → `%40`.
-> در غیر این صورت خطای `P1000 Authentication failed` می‌گیری حتی با رمز درست.
-> ساده‌ترین کار: رمزی بگذار که فقط حروف و عدد باشد.
+برای ساختن JWT_SECRET قوی: در یک ترمینال دیگر `openssl rand -hex 32` بزن و نتیجه را جای `CHANGE_ME_LONG_RANDOM` بگذار.
 
 ذخیره در nano: `Ctrl+O` بعد `Enter`، خروج: `Ctrl+X`.
 
-### ۵.۲) فایل env پنل
+### ۶.۲) فایل env پنل
 
 ```bash
-nano /var/www/calendro/saas-store-frontend/.env.local
+nano /var/www/nexcart/saas-store-frontend/.env.local
 ```
 ```env
-NEXT_PUBLIC_API_URL=https://api.calendro.ir/api
+NEXT_PUBLIC_API_URL=https://api.nexcart.ir/api
 ```
 
-### ۵.۳) فایل env استورفرانت
+### ۶.۳) فایل env استورفرانت
 
 ```bash
-nano /var/www/calendro/storefront-step1/.env.local
+nano /var/www/nexcart/storefront-step1/.env.local
 ```
 ```env
-NEXT_PUBLIC_API_URL=https://api.calendro.ir/api
+NEXT_PUBLIC_API_URL=https://api.nexcart.ir/api
 ```
 
 ---
 
-# بخش ۶ — Build و اجرا
+# بخش ۷ — نصب، Migrate و Build
 
-### ۶.۱) بک‌اند
+اگر در بخش ۳ swap ساختی، این مرحله مشکلی نباید داشته باشد. اگر باز هم `Killed` دیدی، عبارت `NODE_OPTIONS="--max-old-space-size=768"` را قبل از دستور `npm install`/`npm run build` بگذار.
+
+### ۷.۱) بک‌اند
 
 ```bash
-cd /var/www/calendro/saas-store-backend
-npm ci
+cd /var/www/nexcart/saas-store-backend
+npm install
 npx prisma generate
 npx prisma migrate deploy      # ساخت جدول‌ها
 npm run prisma:seed            # پلن‌ها + ادمین اولیه
 npm run build                  # خروجی در dist/main.js
 ```
 
-### ۶.۲) پنل
+### ۷.۲) پنل
 
 ```bash
-cd /var/www/calendro/saas-store-frontend
-npm ci
+cd /var/www/nexcart/saas-store-frontend
+npm install
 npm run build
 ```
 
-### ۶.۳) استورفرانت
+### ۷.۳) استورفرانت
 
 ```bash
-cd /var/www/calendro/storefront-step1
-npm ci
+cd /var/www/nexcart/storefront-step1
+npm install
 npm run build
 ```
 
-### ۶.۴) اجرای هر سه با PM2
+> لندینگ‌پیج نیازی به `npm install`/`build`/PM2 ندارد — استاتیک است و nginx
+> مستقیم از `/var/www/nexcart/saas-store-landing` سرو می‌کند (بخش ۸).
+
+### ۷.۴) اجرای هر سه با PM2
 
 ```bash
-cd /var/www/calendro/saas-store-backend
+cd /var/www/nexcart/saas-store-backend
 pm2 start deploy/ecosystem.config.js
 pm2 save
 pm2 startup        # دستوری که چاپ می‌کند را کپی و اجرا کن (برای اجرای خودکار بعد از ریبوت)
@@ -250,100 +264,122 @@ pm2 status         # باید هر سه سرویس "online" باشند
 
 تست داخلی (روی سرور):
 ```bash
-curl -s http://127.0.0.1:4100/api/storefront/info -H "x-store-host: x"   # باید JSON بدهد
-curl -s http://127.0.0.1:3100 | head -c 100   # پنل
-curl -s http://127.0.0.1:3101 | head -c 100   # استورفرانت
+curl -s http://127.0.0.1:4000/api/storefront/info -H "x-store-host: x"   # باید JSON بدهد
+curl -s http://127.0.0.1:3000 | head -c 100   # پنل
+curl -s http://127.0.0.1:3001 | head -c 100   # استورفرانت
 ```
 
 ---
 
-# بخش ۷ — Nginx
+# بخش ۸ — Nginx
 
 ```bash
-cd /var/www/calendro/saas-store-backend/deploy/nginx
-cp calendro.ir.conf api.calendro.ir.conf wildcard.calendro.ir.conf /etc/nginx/sites-available/
-ln -sf /etc/nginx/sites-available/calendro.ir.conf          /etc/nginx/sites-enabled/
-ln -sf /etc/nginx/sites-available/api.calendro.ir.conf      /etc/nginx/sites-enabled/
-ln -sf /etc/nginx/sites-available/wildcard.calendro.ir.conf /etc/nginx/sites-enabled/
+cd /var/www/nexcart/saas-store-backend/deploy/nginx
+cp nexcart.ir.conf dash.nexcart.ir.conf api.nexcart.ir.conf wildcard.nexcart.ir.conf /etc/nginx/sites-available/
+ln -sf /etc/nginx/sites-available/nexcart.ir.conf          /etc/nginx/sites-enabled/
+ln -sf /etc/nginx/sites-available/dash.nexcart.ir.conf     /etc/nginx/sites-enabled/
+ln -sf /etc/nginx/sites-available/api.nexcart.ir.conf      /etc/nginx/sites-enabled/
+ln -sf /etc/nginx/sites-available/wildcard.nexcart.ir.conf /etc/nginx/sites-enabled/
+rm -f /etc/nginx/sites-enabled/default
 
 mkdir -p /var/www/certbot
 ```
 
-> ⚠️ **کانفیگ پروژه‌ی دیگر را دست نزن.** فقط سه فایل بالا را اضافه می‌کنی؛
-> چون nginx بر اساس `server_name` مسیریابی می‌کند، دامنه‌ی calendro.ir در کنار
-> دامنه‌ی پروژه‌ی دیگر بدون تداخل کار می‌کند. **`default` را فقط اگر پروژه‌ی
-> دیگر به آن وابسته نیست** حذف کن؛ در غیر این صورت این خط را نزن:
-> `rm -f /etc/nginx/sites-enabled/default`
->
-> فهرست کانفیگ‌های فعلی: `ls -l /etc/nginx/sites-enabled/`
+> `dash.nexcart.ir.conf` را هم اضافه کردیم (پنل روی dash است) — هنوز فعالش
+> نمی‌کنیم چون به گواهی wildcard نیاز دارد که در بخش ۹.۳ صادر می‌شود؛ فعلاً
+> فقط لینکش می‌کنیم و nginx تا قبل از صدور گواهی reload/test نمی‌شود.
 
-> هنوز `nginx -t` نزن — کانفیگ‌ها به گواهی SSL ارجاع می‌دهند که در بخش بعد ساخته می‌شود.
+> هنوز `nginx -t` نزن — کانفیگ‌ها به گواهی SSL ارجاع می‌دهند که در بخش بعد ساخته می‌شود. اگر همین الان `nginx -t` بزنی، خطای «cannot load certificate» می‌گیری؛ طبیعی است.
 
 ---
 
-# بخش ۸ — گواهی SSL
+# بخش ۹ — گواهی SSL
 
-### ۸.۱) دامین‌های ثابت (calendro.ir, www, api) — خودکار
+از یک الگوی امن استفاده می‌کنیم: اول یک کانفیگ موقتِ فقط-HTTP، بعد گواهی‌ها را می‌گیریم، بعد کانفیگ اصلی را فعال می‌کنیم. این از خطای «مرغ‌وتخم‌مرغ» (nginx به گواهی نیاز دارد ولی گواهی به nginx سالم نیاز دارد) جلوگیری می‌کند.
 
-```bash
-certbot --nginx -d calendro.ir -d www.calendro.ir -d api.calendro.ir
-```
-وقتی ایمیل پرسید بده، شرایط را قبول کن. این گواهی‌ها خودکار تمدید می‌شوند.
-
-### ۸.۲) گواهی wildcard برای `*.calendro.ir` — با رکورد TXT
+### ۹.۱) کانفیگ موقت
 
 ```bash
-certbot certonly --manual --preferred-challenges dns \
-  --cert-name calendro.ir-wildcard \
-  -d '*.calendro.ir'
+rm -f /etc/nginx/sites-enabled/nexcart.ir.conf /etc/nginx/sites-enabled/dash.nexcart.ir.conf /etc/nginx/sites-enabled/api.nexcart.ir.conf /etc/nginx/sites-enabled/wildcard.nexcart.ir.conf
+cat > /etc/nginx/sites-available/nexcart-acme.conf <<'EOF'
+server {
+    listen 80;
+    server_name nexcart.ir www.nexcart.ir api.nexcart.ir;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 200 'ok'; }
+}
+EOF
+ln -sf /etc/nginx/sites-available/nexcart-acme.conf /etc/nginx/sites-enabled/
+nginx -t && systemctl reload nginx
 ```
 
-Certbot یک مقدار به تو می‌دهد و می‌گوید این رکورد را بساز:
-
-| Type | Name | Value |
-|------|------|-------|
-| TXT | `_acme-challenge` | (مقداری که certbot نشان می‌دهد) |
-
-این TXT را در پنل DNS دامین بساز. چند دقیقه صبر کن، از کامپیوترت با این چک کن که منتشر شده:
-```bash
-nslookup -type=TXT _acme-challenge.calendro.ir
-```
-وقتی مقدار را دیدی، در سرور **Enter** بزن تا گواهی صادر شود.
-
-### ۸.۳) فعال‌سازی Nginx
+### ۹.۲) گواهی دامنه‌های ثابت (به‌صورت اسکریپت، برای جلوگیری از خطای پیست)
 
 ```bash
-nginx -t                  # باید "syntax is ok" و "test is successful" بدهد
-systemctl reload nginx
+cat > /root/get-certs.sh <<'EOF'
+set -e
+certbot certonly --webroot -w /var/www/certbot -d nexcart.ir -d www.nexcart.ir --email you@nexcart.ir --agree-tos --no-eff-email
+certbot certonly --webroot -w /var/www/certbot -d api.nexcart.ir --email you@nexcart.ir --agree-tos --no-eff-email
+EOF
+bash /root/get-certs.sh
 ```
+(ایمیل داخل فایل را با ایمیل واقعی خودت جایگزین کن.)
+
+### ۹.۳) گواهی wildcard برای `*.nexcart.ir` (DNS-01، تعاملی)
+
+```bash
+cat > /root/get-wildcard.sh <<'EOF'
+certbot certonly --manual --preferred-challenges dns --cert-name nexcart.ir-wildcard -d '*.nexcart.ir' --email you@nexcart.ir --agree-tos --no-eff-email
+EOF
+bash /root/get-wildcard.sh
+```
+یک مقدار TXT می‌دهد؛ در پنل DNS دامنه یک رکورد **TXT** با نام `_acme-challenge` و همان مقدار بساز. چند دقیقه صبر کن، با این تأیید کن:
+```bash
+nslookup -type=TXT _acme-challenge.nexcart.ir
+```
+وقتی مقدار دیده شد، در ترمینال Enter بزن تا گواهی صادر شود.
+
+### ۹.۴) فعال‌سازی کانفیگ اصلی
+
+```bash
+rm -f /etc/nginx/sites-enabled/nexcart-acme.conf
+ln -sf /etc/nginx/sites-available/nexcart.ir.conf          /etc/nginx/sites-enabled/
+ln -sf /etc/nginx/sites-available/dash.nexcart.ir.conf     /etc/nginx/sites-enabled/
+ln -sf /etc/nginx/sites-available/api.nexcart.ir.conf      /etc/nginx/sites-enabled/
+ln -sf /etc/nginx/sites-available/wildcard.nexcart.ir.conf /etc/nginx/sites-enabled/
+nginx -t && systemctl reload nginx
+```
+
+تأیید نهایی: `ls /etc/letsencrypt/live/` باید سه پوشه نشان دهد: `nexcart.ir`، `api.nexcart.ir`، `nexcart.ir-wildcard`.
+(`dash.nexcart.ir` پوشه‌ی جدا ندارد — از همان گواهی `nexcart.ir-wildcard` استفاده می‌کند.)
 
 ---
 
-# بخش ۹ — اولین فروشنده و فروشگاهش
+# بخش ۱۰ — اولین فروشنده و فروشگاهش
 
-1. در مرورگر برو به **https://calendro.ir** → باید پنل بالا بیاید.
-2. روی **ثبت‌نام** بزن و حساب فروشنده بساز.
+1. در مرورگر برو به **https://nexcart.ir** → باید لندینگ‌پیج بالا بیاید.
+2. برو به **https://dash.nexcart.ir** → پنل فروشنده باید بالا بیاید. روی **ثبت‌نام** بزن و حساب فروشنده بساز.
 3. وارد داشبورد شو و **فروشگاه بساز**؛ یک **ساب‌دامین** انتخاب کن (مثلاً `myshop`).
-4. فروشگاه با وضعیت «در انتظار» ساخته می‌شود (چون ماژول پرداخت هنوز نیست). روی سرور فعالش کن:
+4. فروشگاه با وضعیت «در انتظار» ساخته می‌شود. روی سرور فعالش کن:
 
 ```bash
-cd /var/www/calendro/saas-store-backend
+cd /var/www/nexcart/saas-store-backend
 npx ts-node prisma/activate-tenant.ts myshop
 ```
 
-5. حالا برو به **https://myshop.calendro.ir** → فروشگاه مستقل آن فروشنده بالا می‌آید ✅
+5. حالا برو به **https://myshop.nexcart.ir** → فروشگاه مستقل آن فروشنده بالا می‌آید ✅
 6. از پنل، محصول/دسته اضافه کن؛ بلافاصله روی فروشگاه دیده می‌شوند.
 
 > ورود ادمین کل پلتفرم: `admin@platform.com` / `Admin@12345` — **حتماً رمزش را عوض کن.**
 
 ---
 
-# بخش ۱۰ — به‌روزرسانی بعدی کد
+# بخش ۱۱ — به‌روزرسانی بعدی کد
 
 هر وقت کد جدیدی push کردی، روی سرور:
 
 ```bash
-cd /var/www/calendro/saas-store-backend && bash deploy/scripts/deploy.sh
+cd /var/www/nexcart/saas-store-backend && bash deploy/scripts/deploy.sh
 ```
 (این اسکریپت برای هر سه اپ: pull، نصب، migrate، build و ری‌استارت PM2 را انجام می‌دهد.)
 
@@ -352,11 +388,14 @@ cd /var/www/calendro/saas-store-backend && bash deploy/scripts/deploy.sh
 # عیب‌یابی سریع
 
 - **سایت بالا نمی‌آید / 502:** `pm2 status` و `pm2 logs` را ببین؛ مطمئن شو هر سه online‌اند.
-- **خطای دیتابیس:** `DATABASE_URL` و رمز Postgres را چک کن (`psql -U calendro -d saas_store -h 127.0.0.1`).
+- **`npm install`/`npm run build` با `Killed` شکست می‌خورد:** یعنی RAM کم است؛ برو بخش ۳ و swap بساز.
+- **خطای دیتابیس:** `DATABASE_URL` و رمز Postgres را چک کن (`psql -U nexcart -d saas_store -h 127.0.0.1`). اگر رمز کاراکتر خاص دارد، URL-encode کن.
 - **ساب‌دامین «فروشگاه پیدا نشد»:** فروشگاه را با `activate-tenant.ts` فعال کرده‌ای؟ و رکورد `*` DNS ست است؟
-- **خطای SSL در ساب‌دامین:** گواهی wildcard (بخش ۸.۲) صادر و در `wildcard.calendro.ir.conf` مسیرش درست است؟
+- **خطای SSL در ساب‌دامین:** گواهی wildcard (بخش ۹.۳) صادر و در `wildcard.nexcart.ir.conf` مسیرش درست است؟
+- **certbot خطای ۵۲۲ یا timeout می‌دهد:** اگر از Cloudflare استفاده می‌کنی، پراکسی (ابر نارنجی) را موقتاً خاموش کن.
 - **nginx reload نمی‌شود:** `nginx -t` پیام خطا را دقیق می‌گوید (معمولاً مسیر گواهی).
 - **لاگ‌ها:** بک‌اند/پنل/استورفرانت → `pm2 logs`؛ Nginx → `tail -f /var/log/nginx/error.log`.
+- **دستورهای چندخطی که کپی می‌کنی خطای `command not found` می‌دهند:** پیست چندخطی خراب شده؛ دستور را تک‌خطی بزن یا مثل بخش ۹ در یک فایل اسکریپت با heredoc (`<<'EOF' ... EOF`) بنویس و اجرا کن.
 
 ---
 
@@ -376,13 +415,14 @@ git clone https://TOKEN@github.com/ramin8895/ShopPanel_storefront.git storefront
 
 # خلاصه‌ی کارها (چک‌لیست)
 
-- [ ] بخش ۰: استورفرانت را روی گیت‌هاب گذاشتم و هر سه ریپو در دسترس‌اند
-- [ ] بخش ۱: چهار رکورد A (شامل `*`) را ساختم
+- [ ] بخش ۰: کد را push کردم و هر سه ریپو در دسترس‌اند
+- [ ] بخش ۱: چهار رکورد A (شامل `*`) را با IP سرور جدید ساختم/به‌روز کردم
 - [ ] بخش ۲: با SSH به سرور وصل شدم
-- [ ] بخش ۳: Node/PM2/Nginx/Postgres/Certbot نصب شد
-- [ ] بخش ۴: دیتابیس و کاربر ساخته شد
-- [ ] بخش ۵: کد کلون و فایل‌های env پر شدند
-- [ ] بخش ۶: هر سه build و با PM2 اجرا شدند
-- [ ] بخش ۷: کانفیگ Nginx گذاشته شد
-- [ ] بخش ۸: SSL ثابت + wildcard صادر شد و nginx reload شد
-- [ ] بخش ۹: اولین فروشگاه ساخته و فعال شد و روی ساب‌دامین بالا آمد
+- [ ] بخش ۳: `free -h` را چک کردم و در صورت نیاز swap ساختم
+- [ ] بخش ۴: Node/PM2/Nginx/Postgres/Certbot نصب شد
+- [ ] بخش ۵: دیتابیس و کاربر ساخته شد
+- [ ] بخش ۶: کد کلون و فایل‌های env پر شدند
+- [ ] بخش ۷: هر سه نصب/migrate/build و با PM2 اجرا شدند
+- [ ] بخش ۸: کانفیگ Nginx گذاشته شد
+- [ ] بخش ۹: SSL ثابت + wildcard صادر شد و nginx reload شد
+- [ ] بخش ۱۰: اولین فروشگاه ساخته و فعال شد و روی ساب‌دامین بالا آمد
