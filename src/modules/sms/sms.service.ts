@@ -3,11 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import { SmsProvider } from './providers/sms-provider.interface';
 import { LogSmsProvider } from './providers/log.provider';
 import { KavenegarProvider } from './providers/kavenegar.provider';
+import { SmsIrProvider } from './providers/smsir.provider';
 
 /**
  * لایه‌ی انتزاعی پیامک. provider را از روی env انتخاب می‌کند:
- *   SMS_PROVIDER = log | kavenegar   (پیش‌فرض: log)
- *   SMS_API_KEY, SMS_SENDER          (برای کاوه‌نگار)
+ *   SMS_PROVIDER = log | kavenegar | smsir   (پیش‌فرض: log)
+ *   SMS_API_KEY, SMS_SENDER                   (برای kavenegar / smsir)
+ *     - smsir: SMS_API_KEY = کلید API، SMS_SENDER = شماره خط
  * کمپین/سبد رهاشده/اعلان سفارش از همین سرویس استفاده می‌کنند.
  */
 @Injectable()
@@ -18,12 +20,12 @@ export class SmsService {
   constructor(private readonly config: ConfigService) {
     const kind = (config.get<string>('SMS_PROVIDER') || 'log').toLowerCase();
     const apiKey = config.get<string>('SMS_API_KEY');
+    const sender = config.get<string>('SMS_SENDER');
 
-    if (kind === 'kavenegar' && apiKey) {
-      this.provider = new KavenegarProvider(
-        apiKey,
-        config.get<string>('SMS_SENDER'),
-      );
+    if (kind === 'smsir' && apiKey) {
+      this.provider = new SmsIrProvider(apiKey, sender);
+    } else if (kind === 'kavenegar' && apiKey) {
+      this.provider = new KavenegarProvider(apiKey, sender);
     } else {
       this.provider = new LogSmsProvider();
     }
