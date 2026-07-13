@@ -12,8 +12,8 @@
 set -euo pipefail
 
 DOMAIN="${1:-}"
-ACME_EMAIL="admin@platform.com"      # یا از یک env file بخوان
-UPSTREAM="http://localhost:3000"     # Next.js app
+ACME_EMAIL="you@nexcart.ir"          # ایمیل برای Let's Encrypt (عوض کن)
+UPSTREAM="http://127.0.0.1:3001"     # استورفرانت (فروشگاه‌ها) — نه پنل!
 NGINX_SITES="/etc/nginx/sites-enabled"
 WEBROOT="/var/www/certbot"
 
@@ -60,10 +60,14 @@ server {
 
     location / {
         proxy_pass ${UPSTREAM};
-        proxy_set_header Host \$host;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host \$host;              # مهم: دامنه‌ی اختصاصی منتقل شود تا فروشگاه resolve شود
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_cache_bypass \$http_upgrade;
     }
 }
 EOF

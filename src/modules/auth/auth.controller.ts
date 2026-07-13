@@ -3,6 +3,7 @@ import { AuthService } from './auth.service';
 import {
   RegisterDto,
   LoginDto,
+  LoginVerifyDto,
   RequestOtpDto,
   LoginOtpDto,
   ResetPasswordDto,
@@ -27,6 +28,12 @@ export class AuthController {
   @Post('login')
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Public()
+  @Post('login/verify')
+  verifyLogin(@Body() dto: LoginVerifyDto) {
+    return this.authService.verifyLogin(dto);
   }
 
   // ---------- OTP ----------

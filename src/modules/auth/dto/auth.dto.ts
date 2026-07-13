@@ -39,6 +39,16 @@ export class LoginDto {
   password: string;
 }
 
+/** مرحله‌ی دوم ورود با رمز: تأیید کد پیامکی (۲مرحله‌ای) */
+export class LoginVerifyDto {
+  @IsEmail()
+  email: string;
+
+  @IsString()
+  @Length(6, 6, { message: 'کد تأیید باید ۶ رقم باشد' })
+  code: string;
+}
+
 /** درخواست ارسال کد یک‌بارمصرف */
 export class RequestOtpDto {
   @IsString()

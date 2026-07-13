@@ -74,6 +74,7 @@ export class StorefrontService {
             whatsapp: true,
             metaTitle: true,
             metaDescription: true,
+            announcement: true,
             googleSiteVerification: true,
           },
         },

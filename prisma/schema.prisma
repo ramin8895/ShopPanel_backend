@@ -530,6 +530,7 @@ model StoreSettings {
   whatsapp        String?
   metaTitle       String?
   metaDescription String?
+  announcement    String? // متن نوار اعلان بالای فروشگاه (خالی = مخفی)
   googleSiteVerification String? // توکن تأیید Google Search Console (متا‌تگ)
   reviewsNeedApproval Boolean @default(false) // نظرات قبل از نمایش نیاز به تأیید مدیر دارند؟
   loyaltyEnabled  Boolean  @default(false) // باشگاه مشتریان فعال است؟
