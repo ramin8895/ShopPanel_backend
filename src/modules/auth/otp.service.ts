@@ -1,0 +1,103 @@
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
+import { PrismaService } from '../../prisma/prisma.service';
+import { SmsService } from '../sms/sms.service';
+
+type OtpPurpose = 'LOGIN' | 'REGISTER' | 'RESET';
+
+/** نرمال‌سازی شماره‌ی موبایل ایران به فرمت 09xxxxxxxxx */
+export function normalizePhone(raw: string): string {
+  let p = (raw || '').trim().replace(/[\s\-()]/g, '');
+  if (p.startsWith('+98')) p = '0' + p.slice(3);
+  else if (p.startsWith('0098')) p = '0' + p.slice(4);
+  else if (p.startsWith('98') && p.length === 12) p = '0' + p.slice(2);
+  else if (p.startsWith('9') && p.length === 10) p = '0' + p;
+  return p;
+}
+
+const IRAN_MOBILE = /^09\d{9}$/;
+
+/**
+ * کد یک‌بارمصرف پیامکی: تولید، ذخیره‌ی هش‌شده، ارسال با SMS و تأیید.
+ * کد ۶رقمی، اعتبار ۲ دقیقه، حداکثر ۵ تلاش، فاصله‌ی ۶۰ ثانیه بین ارسال‌ها.
+ */
+@Injectable()
+export class OtpService {
+  private readonly logger = new Logger('OtpService');
+  private readonly TTL_MS = 2 * 60 * 1000;
+  private readonly RESEND_MS = 60 * 1000;
+  private readonly MAX_ATTEMPTS = 5;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sms: SmsService,
+  ) {}
+
+  /** تولید و ارسال کد؛ phone باید از قبل نرمال شده باشد. */
+  async send(phone: string, purpose: OtpPurpose): Promise<void> {
+    if (!IRAN_MOBILE.test(phone)) {
+      throw new BadRequestException('شماره موبایل معتبر نیست.');
+    }
+    // جلوگیری از ارسال پشت‌سرهم
+    const recent = await this.prisma.otpCode.findFirst({
+      where: {
+        phone,
+        purpose,
+        createdAt: { gt: new Date(Date.now() - this.RESEND_MS) },
+      },
+    });
+    if (recent) {
+      throw new BadRequestException(
+        'کد قبلی هنوز معتبر است؛ کمی صبر کنید و دوباره تلاش کنید.',
+      );
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const codeHash = await bcrypt.hash(code, 8);
+    await this.prisma.otpCode.create({
+      data: {
+        phone,
+        purpose,
+        codeHash,
+        expiresAt: new Date(Date.now() + this.TTL_MS),
+      },
+    });
+
+    await this.sms.send(phone, `کد ورود شما به نکس‌کارت: ${code}`);
+    // در حالت توسعه (SMS_PROVIDER=log) کد در لاگ سرور دیده می‌شود.
+    this.logger.log(`OTP ${purpose} for ${phone} generated`);
+  }
+
+  /** تأیید کد؛ در صورت موفقیت آن را مصرف‌شده علامت می‌زند. */
+  async verify(phone: string, code: string, purpose: OtpPurpose): Promise<void> {
+    const otp = await this.prisma.otpCode.findFirst({
+      where: {
+        phone,
+        purpose,
+        consumedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!otp) {
+      throw new BadRequestException('کد نامعتبر یا منقضی شده است.');
+    }
+    if (otp.attempts >= this.MAX_ATTEMPTS) {
+      throw new BadRequestException(
+        'تعداد تلاش‌ها زیاد شد؛ لطفاً کد جدید بگیرید.',
+      );
+    }
+    const ok = await bcrypt.compare(code, otp.codeHash);
+    if (!ok) {
+      await this.prisma.otpCode.update({
+        where: { id: otp.id },
+        data: { attempts: { increment: 1 } },
+      });
+      throw new BadRequestException('کد واردشده اشتباه است.');
+    }
+    await this.prisma.otpCode.update({
+      where: { id: otp.id },
+      data: { consumedAt: new Date() },
+    });
+  }
+}
