@@ -24,10 +24,11 @@ export class RegisterDto {
   @IsNotEmpty({ message: 'شماره موبایل الزامی است' })
   phone: string;
 
-  // کد تأیید پیامکی (purpose = REGISTER)
+  // کد تأیید پیامکی (purpose = REGISTER)؛ فقط وقتی OTP فعال است لازم می‌شود
+  @IsOptional()
   @IsString()
   @Length(6, 6, { message: 'کد تأیید باید ۶ رقم باشد' })
-  code: string;
+  code?: string;
 }
 
 export class LoginDto {

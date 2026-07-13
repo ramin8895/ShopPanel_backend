@@ -5,6 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -23,7 +24,13 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly otp: OtpService,
+    private readonly config: ConfigService,
   ) {}
+
+  /** OTP فعال است؟ (با OTP_ENABLED=false در env می‌توان موقتاً خاموشش کرد) */
+  private otpEnabled(): boolean {
+    return this.config.get<string>('OTP_ENABLED') !== 'false';
+  }
 
   // ---------- OTP ----------
 
@@ -87,8 +94,13 @@ export class AuthService {
       throw new ConflictException('این شماره قبلاً ثبت شده است');
     }
 
-    // تأیید شماره با کد پیامکی
-    await this.otp.verify(phone, dto.code, 'REGISTER');
+    // تأیید شماره با کد پیامکی (در صورت فعال‌بودن OTP)
+    if (this.otpEnabled()) {
+      if (!dto.code) {
+        throw new BadRequestException('کد تأیید الزامی است');
+      }
+      await this.otp.verify(phone, dto.code, 'REGISTER');
+    }
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const user = await this.prisma.user.create({
@@ -120,7 +132,7 @@ export class AuthService {
       throw new UnauthorizedException('ایمیل یا رمز عبور اشتباه است');
     }
 
-    if (user.phone) {
+    if (this.otpEnabled() && user.phone) {
       // کد ورود دومرحله‌ای؛ اگر کد اخیر هنوز معتبر است (cooldown) نادیده بگیر
       try {
         await this.otp.send(user.phone, 'LOGIN');
