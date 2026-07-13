@@ -1,8 +1,10 @@
 import {
   IsEmail,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Length,
   MinLength,
 } from 'class-validator';
 
@@ -18,9 +20,14 @@ export class RegisterDto {
   @IsString()
   fullName?: string;
 
-  @IsOptional()
   @IsString()
-  phone?: string;
+  @IsNotEmpty({ message: 'شماره موبایل الزامی است' })
+  phone: string;
+
+  // کد تأیید پیامکی (purpose = REGISTER)
+  @IsString()
+  @Length(6, 6, { message: 'کد تأیید باید ۶ رقم باشد' })
+  code: string;
 }
 
 export class LoginDto {
@@ -30,4 +37,40 @@ export class LoginDto {
   @IsNotEmpty()
   @IsString()
   password: string;
+}
+
+/** درخواست ارسال کد یک‌بارمصرف */
+export class RequestOtpDto {
+  @IsString()
+  @IsNotEmpty()
+  phone: string;
+
+  @IsIn(['LOGIN', 'REGISTER', 'RESET'])
+  purpose: 'LOGIN' | 'REGISTER' | 'RESET';
+}
+
+/** ورود با کد یک‌بارمصرف */
+export class LoginOtpDto {
+  @IsString()
+  @IsNotEmpty()
+  phone: string;
+
+  @IsString()
+  @Length(6, 6, { message: 'کد تأیید باید ۶ رقم باشد' })
+  code: string;
+}
+
+/** بازیابی رمز با کد یک‌بارمصرف */
+export class ResetPasswordDto {
+  @IsString()
+  @IsNotEmpty()
+  phone: string;
+
+  @IsString()
+  @Length(6, 6, { message: 'کد تأیید باید ۶ رقم باشد' })
+  code: string;
+
+  @IsString()
+  @MinLength(8, { message: 'رمز عبور باید حداقل ۸ کاراکتر باشد' })
+  newPassword: string;
 }

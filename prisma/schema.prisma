@@ -16,7 +16,7 @@ model User {
   email        String   @unique
   passwordHash String
   fullName     String?
-  phone        String?
+  phone        String?  @unique
   role         UserRole @default(OWNER)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -28,6 +28,26 @@ model User {
 enum UserRole {
   SUPER_ADMIN
   OWNER
+}
+
+// کد یک‌بارمصرف پیامکی (ورود / ثبت‌نام / فراموشی رمز)
+model OtpCode {
+  id         String     @id @default(uuid())
+  phone      String
+  codeHash   String // کد ۶رقمی به‌صورت هش (bcrypt)
+  purpose    OtpPurpose
+  expiresAt  DateTime
+  consumedAt DateTime? // پس از تأیید موفق پر می‌شود (یک‌بارمصرف)
+  attempts   Int        @default(0) // تعداد تلاش‌های ناموفق تأیید
+  createdAt  DateTime   @default(now())
+
+  @@index([phone, purpose])
+}
+
+enum OtpPurpose {
+  LOGIN
+  REGISTER
+  RESET
 }
 
 // ====================================
