@@ -792,3 +792,31 @@ enum HomeSectionType {
   CATEGORY_BOXES // جعبه‌های دسته‌بندی (هر جعبه ۴ محصول از یک دسته)
   BEST_SELLERS // پرفروش‌ترین کالاها (خودکار از سفارش‌ها)
 }
+
+// ====================================
+// SUPPORT (تیکت پشتیبانی — از دستیار AI پنل)
+// ====================================
+
+// وقتی دستیار AI تشخیص دهد مشکل سیستمی است، تیکتی می‌سازد که در پنل ادمین
+// دیده می‌شود تا تیم پشتیبانی با فروشنده تماس بگیرد.
+model SupportTicket {
+  id           String              @id @default(uuid())
+  tenantId     String?
+  storeName    String? // نام فروشگاه (snapshot برای نمایش سریع)
+  contactName  String? // نام فروشنده
+  contactPhone String? // شماره برای تماس تیم پشتیبانی
+  summary      String // خلاصه‌ی مشکل که دستیار نوشته
+  conversation String? // متن گفتگو (برای زمینه)
+  status       SupportTicketStatus @default(OPEN)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([status])
+  @@index([tenantId])
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
