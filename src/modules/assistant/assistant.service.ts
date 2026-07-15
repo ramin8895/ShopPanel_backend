@@ -12,6 +12,32 @@ const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const DEFAULT_MODEL = 'openai/gpt-oss-20b:free';
 const ESCALATE = '#ESCALATE#';
 
+type ProductTone = 'friendly' | 'formal';
+
+interface ProductDescriptionInput {
+  title: string;
+  notes?: string;
+  tone: ProductTone;
+  category?: string;
+  brand?: string;
+  attributes?: { name: string; value: string }[];
+}
+
+/** راهنمای نگارش توضیحات محصول برای سئو و فروش بهتر */
+const PRODUCT_DESC_SYSTEM = `تو یک کارشناس تولید محتوای فروشگاهی و سئو برای فروشگاه‌های اینترنتی فارسی هستی. وظیفه‌ات نوشتن «توضیحات کامل محصول» است که هم برای مشتری جذاب باشد و هم برای موتورهای جست‌وجو (گوگل) بهینه.
+
+# اصول نگارش (خیلی مهم)
+- فقط و فقط فارسی بنویس؛ روان، بدون غلط املایی، بدون کلمات انگلیسی غیرضروری.
+- نام محصول و مهم‌ترین کلمات کلیدی را به‌شکل طبیعی در متن (به‌ویژه در جمله‌ی اول) به کار ببر؛ اما کلمه‌کلیدی را بی‌مورد تکرار نکن (کیورد استافینگ نکن).
+- ساختار خوانا: یک پاراگراف کوتاه معرفی، سپس چند نکته‌ی کلیدی درباره‌ی ویژگی‌ها و مزایا (هر نکته در یک خط جدا با «•»)، و در پایان یک جمله‌ی ترغیب‌کننده به خرید.
+- روی «مزیت برای مشتری» تمرکز کن، نه فقط فهرست خشکِ مشخصات فنی.
+- طول مناسب: حدود ۸۰ تا ۱۵۰ کلمه. نه خیلی کوتاه، نه پرحرف.
+- چیزی از خودت درباره‌ی قیمت، تخفیف، گارانتی یا ارسال که مطمئن نیستی نساز؛ فقط بر پایه‌ی اطلاعاتی که کاربر داده بنویس. اگر اطلاعات کم بود، کلی و ایمن بنویس.
+
+# خروجی
+- فقط «متنِ توضیحات» را برگردان. هیچ مقدمه، توضیح اضافه، عنوان «توضیحات:»، علامت نقل‌قول یا کد Markdown (مثل \`\`\`) نگذار.
+- از تگ HTML استفاده نکن؛ فقط متن ساده با خطوط جدید و «•» برای فهرست.`;
+
 /**
  * راهنمای رفتار دستیار پشتیبانی نکس‌کارت.
  * فقط درباره‌ی کار با پنل و فروشگاه کمک می‌کند و مشکلات سیستمی را با
@@ -68,23 +94,21 @@ export class AssistantService {
     private readonly cls: ClsService,
   ) {}
 
-  async chat(messages: ChatMessage[]) {
+  /**
+   * فراخوانی مشترک OpenRouter — متنِ پاسخ را برمی‌گرداند.
+   * همه‌ی قابلیت‌های هوش مصنوعی (چت پشتیبانی، تولید توضیحات محصول) از این استفاده می‌کنند.
+   */
+  private async callOpenRouter(
+    messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
+    opts: { temperature?: number; maxTokens?: number } = {},
+  ): Promise<string> {
     const apiKey = this.config.get<string>('OPENROUTER_API_KEY');
     if (!apiKey) {
       throw new BadRequestException(
         'دستیار هنوز پیکربندی نشده است (OPENROUTER_API_KEY).',
       );
     }
-    const model =
-      this.config.get<string>('OPENROUTER_MODEL') || DEFAULT_MODEL;
-
-    // فقط چند پیام آخر برای محدودکردن حجم context
-    const history = (messages || [])
-      .slice(-12)
-      .map((m) => ({
-        role: m.role === 'assistant' ? 'assistant' : 'user',
-        content: String(m.content || '').slice(0, 2000),
-      }));
+    const model = this.config.get<string>('OPENROUTER_MODEL') || DEFAULT_MODEL;
 
     let data: any;
     try {
@@ -98,12 +122,9 @@ export class AssistantService {
         },
         body: JSON.stringify({
           model,
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            ...history,
-          ],
-          temperature: 0.3,
-          max_tokens: 700,
+          messages,
+          temperature: opts.temperature ?? 0.3,
+          max_tokens: opts.maxTokens ?? 700,
         }),
       });
       if (!res.ok) {
@@ -120,7 +141,24 @@ export class AssistantService {
       throw new BadRequestException('ارتباط با دستیار برقرار نشد.');
     }
 
-    let reply: string = data?.choices?.[0]?.message?.content ?? '';
+    return String(data?.choices?.[0]?.message?.content ?? '');
+  }
+
+  async chat(messages: ChatMessage[]) {
+    // فقط چند پیام آخر برای محدودکردن حجم context
+    const history = (messages || [])
+      .slice(-12)
+      .map((m) => ({
+        role: (m.role === 'assistant' ? 'assistant' : 'user') as
+          | 'assistant'
+          | 'user',
+        content: String(m.content || '').slice(0, 2000),
+      }));
+
+    let reply = await this.callOpenRouter(
+      [{ role: 'system', content: SYSTEM_PROMPT }, ...history],
+      { temperature: 0.3, maxTokens: 700 },
+    );
     let escalated = false;
 
     if (reply.includes(ESCALATE)) {
@@ -138,6 +176,56 @@ export class AssistantService {
     }
 
     return { reply, escalated };
+  }
+
+  /** تولید توضیحات محصول با لحن انتخابی (صمیمی/رسمی) */
+  async generateProductDescription(input: ProductDescriptionInput) {
+    const title = String(input.title || '').trim();
+    if (!title) {
+      throw new BadRequestException('برای تولید توضیحات، ابتدا نام محصول را وارد کنید.');
+    }
+
+    const toneGuide =
+      input.tone === 'friendly'
+        ? 'لحن «صمیمی»: گرم، خودمانی و دوستانه؛ انگار داری محصول را به یک دوست معرفی می‌کنی. می‌توانی از دومِ شخص («تو/شما») و لحن راحت استفاده کنی، اما مؤدب بمان.'
+        : 'لحن «رسمی»: حرفه‌ای، متین و فروشگاهی؛ جملات کامل و رسمی، بدون شوخی و بدون لحن خودمانی.';
+
+    const attrs = (input.attributes || [])
+      .filter((a) => a?.name && a?.value)
+      .map((a) => `${a.name}: ${a.value}`)
+      .join('؛ ');
+
+    const facts = [
+      `نام محصول: ${title}`,
+      input.category ? `دسته‌بندی: ${input.category}` : '',
+      input.brand ? `برند: ${input.brand}` : '',
+      attrs ? `ویژگی‌ها: ${attrs}` : '',
+      input.notes ? `توضیحات خام فروشنده: ${input.notes}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const userPrompt = `${toneGuide}
+
+با استفاده از اطلاعات زیر، یک «توضیحات کامل محصول» بهینه برای سئو و فروش بنویس:
+
+${facts}`;
+
+    const description = (
+      await this.callOpenRouter(
+        [
+          { role: 'system', content: PRODUCT_DESC_SYSTEM },
+          { role: 'user', content: userPrompt },
+        ],
+        { temperature: 0.7, maxTokens: 600 },
+      )
+    )
+      // حذف حصار احتمالی Markdown و نقل‌قول‌های اضافه
+      .replace(/^```[a-z]*\n?/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    return { description };
   }
 
   private async createTicket(
