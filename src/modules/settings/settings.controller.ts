@@ -11,9 +11,19 @@ import {
   CurrentUser,
   AuthUser,
 } from '../../common/decorators/current-user.decorator';
-import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Max,
+  Min,
+} from 'class-validator';
 
 class UpdateSettingsDto {
+  // نام نمایشی فروشگاه؛ روی Tenant ذخیره می‌شود نه StoreSettings
+  @IsOptional() @IsString() @Length(2, 60) name?: string;
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsString() address?: string;
   @IsOptional() @IsString() description?: string;

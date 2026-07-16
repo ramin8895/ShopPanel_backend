@@ -9,22 +9,46 @@ export class SettingsService {
     private readonly cls: ClsService,
   ) {}
 
-  /** تنظیمات فروشگاه فعلی (upsert) */
+  /**
+   * تنظیمات فروشگاه فعلی به‌همراه نام نمایشی.
+   * نام روی Tenant است نه StoreSettings، ولی برای پنل یک‌جا برگردانده می‌شود.
+   */
   async getSettings() {
     const tenantId = this.cls.get<string>('tenantId');
-    const existing = await this.prisma.storeSettings.findUnique({
-      where: { tenantId },
-    });
-    return existing ?? { tenantId };
+    const [tenant, existing] = await Promise.all([
+      this.prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { name: true },
+      }),
+      this.prisma.storeSettings.findUnique({ where: { tenantId } }),
+    ]);
+    return { ...(existing ?? { tenantId }), name: tenant?.name ?? '' };
   }
 
   async updateSettings(data: Record<string, any>) {
     const tenantId = this.cls.get<string>('tenantId');
-    return this.prisma.storeSettings.upsert({
-      where: { tenantId },
-      create: { tenantId, ...data },
-      update: data,
-    });
+    // نام نمایشی روی Tenant ذخیره می‌شود؛ بقیه روی StoreSettings
+    const { name, ...settings } = data;
+
+    const [tenant, saved] = await this.prisma.$transaction([
+      name !== undefined
+        ? this.prisma.tenant.update({
+            where: { id: tenantId },
+            data: { name: String(name).trim() },
+            select: { name: true },
+          })
+        : this.prisma.tenant.findUnique({
+            where: { id: tenantId },
+            select: { name: true },
+          }),
+      this.prisma.storeSettings.upsert({
+        where: { tenantId },
+        create: { tenantId, ...settings },
+        update: settings,
+      }),
+    ]);
+
+    return { ...saved, name: tenant?.name ?? '' };
   }
 
   /** تنظیمات درگاه پرداخت فروشگاه (upsert) */
