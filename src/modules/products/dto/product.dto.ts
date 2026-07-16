@@ -59,6 +59,10 @@ export class CreateProductDto {
   @IsOptional() @IsString() shortDescription?: string;
   @IsOptional() @IsString() description?: string;
 
+  // سئو — خالی بماند، از عنوان/توضیح کوتاهِ محصول استفاده می‌شود
+  @IsOptional() @IsString() metaTitle?: string;
+  @IsOptional() @IsString() metaDescription?: string;
+
   @IsNumber()
   @Min(0)
   price: number;
@@ -98,6 +102,8 @@ export class UpdateProductDto {
   @IsOptional() @IsString() sku?: string;
   @IsOptional() @IsString() shortDescription?: string;
   @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() metaTitle?: string;
+  @IsOptional() @IsString() metaDescription?: string;
   @IsOptional() @IsNumber() @Min(0) price?: number;
   @IsOptional() @IsNumber() @Min(0) compareAtPrice?: number;
   @IsOptional() @IsInt() @Min(0) stock?: number;
