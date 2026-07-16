@@ -123,6 +123,28 @@ export class StorefrontService {
     });
   }
 
+  /** یک دسته‌بندی با اسلاگ — برای صفحه‌ی اختصاصی دسته (متادیتا، عنوان، زیردسته‌ها) */
+  async getCategory(tenantId: string, slug: string) {
+    const category = await this.prisma.category.findFirst({
+      where: { tenantId, slug },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        description: true,
+        imageUrl: true,
+        parent: { select: { name: true, slug: true } },
+        children: {
+          orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+          select: { name: true, slug: true, imageUrl: true },
+        },
+        _count: { select: { products: true } },
+      },
+    });
+    if (!category) throw new NotFoundException('دسته‌بندی پیدا نشد');
+    return category;
+  }
+
   /** برندهای فروشگاه (برای فیلتر) */
   getBrands(tenantId: string) {
     return this.prisma.brand.findMany({
