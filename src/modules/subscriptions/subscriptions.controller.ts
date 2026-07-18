@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Param,
   Post,
   Query,
   Res,
@@ -52,15 +53,23 @@ export class SubscriptionsController {
     res.type('html').send(this.subscriptions.mockPageHtml(token));
   }
 
-  /** تأیید پرداخت و هدایت به پنل */
+  /**
+   * تأیید پرداخت و هدایت به پنل. توکن در مسیر است تا درگاه واقعی بتواند
+   * ?Authority=..&Status=.. را بی‌ابهام اضافه کند.
+   */
   @Public()
-  @Get('payment/verify')
+  @Get('payment/verify/:token')
   async verify(
-    @Query('token') token: string,
+    @Param('token') token: string,
     @Query('Status') status: string,
+    @Query('Authority') authority: string,
     @Res() res: Response,
   ) {
-    const redirect = await this.subscriptions.verifyAndRedirect(token, status);
+    const redirect = await this.subscriptions.verifyAndRedirect(
+      token,
+      status,
+      authority,
+    );
     res.redirect(redirect);
   }
 }

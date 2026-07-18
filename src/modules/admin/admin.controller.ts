@@ -37,6 +37,13 @@ class GrantSubscriptionDto {
   months: number;
 }
 
+class UpdatePlatformPaymentDto {
+  @IsOptional() @IsString() gateway?: string;
+  @IsOptional() @IsString() merchantId?: string;
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  @IsOptional() @IsBoolean() testMode?: boolean;
+}
+
 class CreatePlanDto {
   @IsString() @IsNotEmpty() name: string;
   @IsString() @IsNotEmpty() slug: string;
@@ -98,6 +105,21 @@ export class AdminController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.admin.grantSubscription(id, dto.months, user);
+  }
+
+  // ───────────── درگاه پرداختِ پلتفرم ─────────────
+
+  @Get('payment-settings')
+  getPaymentSettings() {
+    return this.admin.getPaymentSetting();
+  }
+
+  @Patch('payment-settings')
+  updatePaymentSettings(
+    @Body() dto: UpdatePlatformPaymentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.admin.updatePaymentSetting(dto, user);
   }
 
   // ───────────── پلن‌ها ─────────────

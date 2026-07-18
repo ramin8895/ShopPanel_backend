@@ -7,6 +7,7 @@ import {
   SUBSCRIPTION_PACKAGES,
   findPackage,
 } from './subscription-packages';
+import { ZarinpalGateway } from '../payments/gateways/zarinpal.gateway';
 
 interface PurchaseTokenPayload {
   tenantId: string;
@@ -87,14 +88,35 @@ export class SubscriptionsService {
     };
   }
 
+  /** تنظیمات درگاه پرداختِ پلتفرم (تک‌ردیفه)؛ در نبودِ رکورد پیش‌فرض غیرفعال. */
+  private async getPlatformPayment() {
+    const s = await this.prisma.platformPaymentSetting.findUnique({
+      where: { id: 'platform' },
+    });
+    return (
+      s ?? {
+        gateway: 'ZARINPAL',
+        merchantId: null as string | null,
+        enabled: false,
+        testMode: true,
+      }
+    );
+  }
+
   /**
    * شروع خرید: یک توکن امضاشده می‌سازد (دستکاری‌ناپذیر) و آدرس پرداخت برمی‌گرداند.
    * هیچ رکوردی تا تأیید پرداخت ساخته نمی‌شود.
+   * بسته به تنظیمات پلتفرم، درگاه واقعی (زرین‌پال) یا صفحه‌ی تست را برمی‌گرداند.
    */
   async purchase(months: number) {
     const tenantId = this.cls.get<string>('tenantId');
     const pkg = findPackage(months);
     if (!pkg) throw new BadRequestException('بسته‌ی اشتراک نامعتبر است');
+
+    const setting = await this.getPlatformPayment();
+    if (!setting.enabled) {
+      throw new BadRequestException('خرید آنلاین اشتراک هنوز فعال نشده است');
+    }
 
     const payload: PurchaseTokenPayload = {
       tenantId,
@@ -103,7 +125,27 @@ export class SubscriptionsService {
       typ: 'subscription',
     };
     const token = this.jwt.sign(payload, { expiresIn: '1h' });
-    const paymentUrl = `${this.apiBase()}/api/subscriptions/payment/mock?token=${token}`;
+
+    // حالت تست → صفحه‌ی شبیه‌سازی روی خودِ بک‌اند
+    if (setting.testMode) {
+      const paymentUrl = `${this.apiBase()}/api/subscriptions/payment/mock?token=${token}`;
+      return { paymentUrl };
+    }
+
+    // درگاه واقعی — مرچنت‌کد لازم است
+    if (!setting.merchantId) {
+      throw new BadRequestException('مرچنت‌کد درگاه پرداخت تنظیم نشده است');
+    }
+    // توکن در «مسیر» می‌آید نه کوئری، تا زرین‌پال بتواند بی‌ابهام
+    // ?Authority=..&Status=.. را به انتهای آدرس بازگشت اضافه کند.
+    const callbackUrl = `${this.apiBase()}/api/subscriptions/payment/verify/${token}`;
+    const gateway = new ZarinpalGateway(setting.merchantId);
+    const { paymentUrl } = await gateway.request({
+      orderId: tenantId,
+      amount: pkg.price,
+      description: `خرید اشتراک ${pkg.months} ماهه‌ی پنل`,
+      callbackUrl,
+    });
     return { paymentUrl };
   }
 
@@ -112,34 +154,52 @@ export class SubscriptionsService {
    * اشتراک را تمدید/فعال و یک رکورد پرداخت ثبت می‌کند.
    * آدرس بازگشت به پنل را برمی‌گرداند.
    */
-  async verifyAndRedirect(token: string, status?: string): Promise<string> {
+  async verifyAndRedirect(
+    token: string,
+    status?: string,
+    authority?: string,
+  ): Promise<string> {
     const panel = this.panelBase();
+    const failed = `${panel}/dashboard/subscription?status=failed`;
 
     let payload: PurchaseTokenPayload;
     try {
       payload = this.jwt.verify<PurchaseTokenPayload>(token);
     } catch {
-      return `${panel}/dashboard/subscription?status=failed`;
+      return failed;
     }
     if (payload.typ !== 'subscription') {
-      return `${panel}/dashboard/subscription?status=failed`;
+      return failed;
     }
 
     // کاربر پرداخت را لغو کرد یا ناموفق بود
     if ((status ?? '').toUpperCase() !== 'OK') {
-      return `${panel}/dashboard/subscription?status=failed`;
+      return failed;
     }
 
     const { tenantId, months, amount } = payload;
-    const sub = await this.grantMonths(tenantId, months);
+    const setting = await this.getPlatformPayment();
 
+    // درگاه واقعی: مبلغ باید نزد زرین‌پال هم تأیید شود (جلوگیری از جعل)
+    let gatewayName = 'MOCK';
+    let refId = 'TEST-' + Date.now();
+    if (!setting.testMode) {
+      if (!authority || !setting.merchantId) return failed;
+      const gateway = new ZarinpalGateway(setting.merchantId);
+      const result = await gateway.verify({ authority, amount });
+      if (!result.success) return failed;
+      gatewayName = 'ZARINPAL';
+      refId = result.refId ?? authority;
+    }
+
+    const sub = await this.grantMonths(tenantId, months);
     await this.prisma.payment.create({
       data: {
         subscriptionId: sub.id,
         amount,
         status: 'SUCCESS',
-        gateway: 'MOCK',
-        refId: 'TEST-' + Date.now(),
+        gateway: gatewayName,
+        refId,
       },
     });
 
@@ -204,12 +264,8 @@ export class SubscriptionsService {
   /** صفحه‌ی شبیه‌سازی پرداخت اشتراک (حالت تست) */
   mockPageHtml(token: string): string {
     const base = this.apiBase();
-    const ok = `${base}/api/subscriptions/payment/verify?token=${encodeURIComponent(
-      token,
-    )}&Status=OK`;
-    const fail = `${base}/api/subscriptions/payment/verify?token=${encodeURIComponent(
-      token,
-    )}&Status=NOK`;
+    const ok = `${base}/api/subscriptions/payment/verify/${token}?Status=OK`;
+    const fail = `${base}/api/subscriptions/payment/verify/${token}?Status=NOK`;
     return `<!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>درگاه تست — خرید اشتراک</title>

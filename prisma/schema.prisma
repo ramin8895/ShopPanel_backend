@@ -627,6 +627,17 @@ model PaymentSetting {
   updatedAt  DateTime @updatedAt
 }
 
+// درگاه پرداختِ سطحِ پلتفرم — برای خرید اشتراک پنل توسط فروشنده‌ها.
+// تک‌ردیفه (singleton): همیشه با id='platform' upsert می‌شود.
+model PlatformPaymentSetting {
+  id         String   @id @default("platform")
+  gateway    String   @default("ZARINPAL") // ZARINPAL | ... (قابل‌افزایش)
+  merchantId String? // مرچنت‌کد درگاهِ پلتفرم
+  enabled    Boolean  @default(false) // خرید اشتراک آنلاین فعال است؟
+  testMode   Boolean  @default(true) // حالت تست (بدون پول واقعی)
+  updatedAt  DateTime @updatedAt
+}
+
 model StorefrontVisit {
   id        String   @id @default(uuid())
   tenantId  String

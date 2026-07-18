@@ -246,6 +246,46 @@ export class AdminService {
     return { expiresAt: sub.expiresAt, status: sub.status };
   }
 
+  // ───────────── درگاه پرداختِ پلتفرم (برای خرید اشتراک) ─────────────
+
+  /** تنظیمات درگاه پرداخت پلتفرم؛ اگر هنوز ثبت نشده، پیش‌فرض‌ها را برمی‌گرداند. */
+  async getPaymentSetting() {
+    const s = await this.prisma.platformPaymentSetting.findUnique({
+      where: { id: 'platform' },
+    });
+    return (
+      s ?? {
+        id: 'platform',
+        gateway: 'ZARINPAL',
+        merchantId: null,
+        enabled: false,
+        testMode: true,
+      }
+    );
+  }
+
+  async updatePaymentSetting(
+    data: {
+      gateway?: string;
+      merchantId?: string | null;
+      enabled?: boolean;
+      testMode?: boolean;
+    },
+    actor?: AuthUser,
+  ) {
+    const saved = await this.prisma.platformPaymentSetting.upsert({
+      where: { id: 'platform' },
+      create: { id: 'platform', ...data },
+      update: data,
+    });
+    await this.logAction(actor, 'platform.payment.update', 'platform', {
+      gateway: saved.gateway,
+      enabled: saved.enabled,
+      testMode: saved.testMode,
+    });
+    return saved;
+  }
+
   // ───────────── پلن‌ها ─────────────
 
   async listPlans() {
