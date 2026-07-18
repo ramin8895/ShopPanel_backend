@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
 
@@ -25,7 +26,10 @@ export class ProductsService {
     });
     const limit = sub?.plan?.productLimit ?? null;
     if (limit == null) return; // نامحدود
-    const count = await this.prisma.scoped.product.count();
+    // محصولات حذف‌شده در سقف پلن حساب نمی‌شوند
+    const count = await this.prisma.scoped.product.count({
+      where: { deletedAt: null },
+    });
     if (count >= limit) {
       throw new ForbiddenException(
         `به سقف ${limit} محصولِ پلن خود رسیده‌اید. برای محصول بیشتر، پلن را ارتقا دهید.`,
@@ -87,6 +91,7 @@ export class ProductsService {
   findAll(params: { search?: string; categoryId?: string; brandId?: string }) {
     return this.prisma.scoped.product.findMany({
       where: {
+        deletedAt: null,
         ...(params.categoryId ? { categoryId: params.categoryId } : {}),
         ...(params.brandId ? { brandId: params.brandId } : {}),
         ...(params.search
@@ -104,7 +109,7 @@ export class ProductsService {
 
   async findOne(id: string) {
     const product = await this.prisma.scoped.product.findFirst({
-      where: { id },
+      where: { id, deletedAt: null },
       include: {
         images: { orderBy: { sortOrder: 'asc' } },
         attributes: true,
@@ -170,8 +175,32 @@ export class ProductsService {
   }
 
   async remove(id: string) {
-    await this.findOne(id);
-    // images و attributes با onDelete: Cascade خودکار حذف می‌شوند
-    return this.prisma.scoped.product.delete({ where: { id } });
+    const product = await this.findOne(id);
+    // تلاش برای حذف واقعی؛ تصاویر/ویژگی‌ها/تنوع‌ها/نظرات و... با
+    // onDelete: Cascade خودکار پاک می‌شوند. تنها مانع، OrderItem است که
+    // برای حفظ تاریخچه‌ی سفارش نباید حذف شود.
+    try {
+      await this.prisma.scoped.product.delete({ where: { id } });
+      return { deleted: 'hard' as const };
+    } catch (e) {
+      // P2003 = نقض کلید خارجی (محصول در سفارش‌ها استفاده شده) → حذف نرم
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === 'P2003'
+      ) {
+        await this.prisma.scoped.product.update({
+          where: { id },
+          data: {
+            deletedAt: new Date(),
+            status: 'ARCHIVED',
+            // اسلاگ را آزاد می‌کنیم تا فروشنده بتواند محصولی با همان اسلاگ
+            // بسازد (unique([tenantId, slug]) وگرنه با ردیف حذف‌شده تداخل دارد)
+            slug: `${product.slug}-deleted-${Date.now()}`,
+          },
+        });
+        return { deleted: 'soft' as const };
+      }
+      throw e;
+    }
   }
 }

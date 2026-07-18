@@ -265,6 +265,11 @@ model Product {
   weight         Int? // گرم
   status         ProductStatus @default(ACTIVE)
 
+  // حذف نرم: محصولی که در سفارش‌ها استفاده شده نمی‌تواند فیزیکی حذف شود
+  // (تاریخچه‌ی سفارش باید بماند)؛ به‌جای آن این فیلد پر می‌شود و محصول از
+  // پنل و فروشگاه پنهان می‌گردد.
+  deletedAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
