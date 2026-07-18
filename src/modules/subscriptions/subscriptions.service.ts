@@ -15,6 +15,9 @@ interface PurchaseTokenPayload {
   typ: 'subscription';
 }
 
+/** مدت نسخه‌ی آزمایشی رایگان (ماه) که به اولین فروشگاه هر کاربر داده می‌شود */
+const TRIAL_MONTHS = 1;
+
 @Injectable()
 export class SubscriptionsService {
   constructor(
@@ -61,7 +64,13 @@ export class SubscriptionsService {
       include: { plan: { select: { name: true } } },
     });
     if (!sub) {
-      return { active: false, status: null, expiresAt: null, daysLeft: 0 };
+      return {
+        active: false,
+        status: null,
+        isTrial: false,
+        expiresAt: null,
+        daysLeft: 0,
+      };
     }
     const now = new Date();
     const active = sub.status === 'ACTIVE' && sub.expiresAt > now;
@@ -71,6 +80,7 @@ export class SubscriptionsService {
     return {
       active,
       status: sub.status,
+      isTrial: sub.isTrial,
       expiresAt: sub.expiresAt,
       daysLeft,
       planName: sub.plan?.name ?? null,
@@ -154,8 +164,40 @@ export class SubscriptionsService {
 
     return this.prisma.subscription.upsert({
       where: { tenantId },
-      create: { tenantId, planId, status: 'ACTIVE', startedAt: now, expiresAt },
-      update: { planId, status: 'ACTIVE', expiresAt },
+      create: {
+        tenantId,
+        planId,
+        status: 'ACTIVE',
+        isTrial: false,
+        startedAt: now,
+        expiresAt,
+      },
+      // خرید واقعی، تریال را به اشتراک پولی تبدیل می‌کند
+      update: { planId, status: 'ACTIVE', isTrial: false, expiresAt },
+    });
+  }
+
+  /**
+   * اعطای نسخه‌ی آزمایشی رایگان (یک ماه) هنگام ساخت اولین فروشگاه.
+   * با upsertِ بدون‌بازنویسی؛ اگر فروشگاه از قبل اشتراک دارد دست نمی‌خورد.
+   */
+  async grantTrial(tenantId: string) {
+    const planId = await this.ensurePlanId();
+    const now = new Date();
+    const expiresAt = new Date(now);
+    expiresAt.setMonth(expiresAt.getMonth() + TRIAL_MONTHS);
+
+    return this.prisma.subscription.upsert({
+      where: { tenantId },
+      create: {
+        tenantId,
+        planId,
+        status: 'ACTIVE',
+        isTrial: true,
+        startedAt: now,
+        expiresAt,
+      },
+      update: {}, // هرگز اشتراک موجود را بازنویسی نکن
     });
   }
 

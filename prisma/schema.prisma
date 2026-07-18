@@ -76,6 +76,7 @@ model Subscription {
   planId    String
   plan      Plan               @relation(fields: [planId], references: [id])
   status    SubscriptionStatus @default(PENDING_PAYMENT)
+  isTrial   Boolean            @default(false) // نسخه آزمایشی رایگان (یک ماه اول)
   startedAt DateTime           @default(now())
   expiresAt DateTime
   autoRenew Boolean            @default(false)

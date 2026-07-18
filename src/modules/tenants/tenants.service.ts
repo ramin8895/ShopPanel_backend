@@ -5,6 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { CreateTenantDto, UpdateTenantDto } from './dto/tenant.dto';
 
 const RESERVED_SUBDOMAINS = new Set([
@@ -27,7 +28,10 @@ const RESERVED_SUBDOMAINS = new Set([
 
 @Injectable()
 export class TenantsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly subscriptions: SubscriptionsService,
+  ) {}
 
   async create(ownerId: string, dto: CreateTenantDto) {
     const subdomain = dto.subdomain.toLowerCase();
@@ -43,7 +47,11 @@ export class TenantsService {
       throw new ConflictException('این ساب‌دامین قبلاً گرفته شده است');
     }
 
-    return this.prisma.tenant.create({
+    // اولین فروشگاهِ این کاربر؟ (پیش از ساخت شمرده می‌شود)
+    const isFirstStore =
+      (await this.prisma.tenant.count({ where: { ownerId } })) === 0;
+
+    const tenant = await this.prisma.tenant.create({
       data: {
         ownerId,
         name: dto.name,
@@ -51,6 +59,13 @@ export class TenantsService {
         status: 'PENDING',
       },
     });
+
+    // یک ماه اشتراک آزمایشی رایگان فقط برای اولین فروشگاه
+    if (isFirstStore) {
+      await this.subscriptions.grantTrial(tenant.id);
+    }
+
+    return tenant;
   }
 
   /** فروشگاه‌های کاربر: هم مالک و هم آن‌هایی که عضو (کارمند) است */
