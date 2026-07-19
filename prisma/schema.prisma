@@ -708,6 +708,32 @@ model AuditLog {
 }
 
 // ====================================
+// ERROR LOG (ثبت خطاهای سیستم برای پشتیبانی و عیب‌یابی)
+// ====================================
+
+// هر استثنای HTTP (۴۰۰/۵۰۰/...) توسط فیلتر سراسری اینجا ثبت می‌شود
+// تا در پنل سوپرادمین قابل بررسی باشد: کدام مسیر، چه کاربری، چه خطایی.
+model ErrorLog {
+  id         String   @id @default(uuid())
+  statusCode Int // کد وضعیت HTTP: 400، 401، 404، 500، ...
+  method     String // GET | POST | PATCH | DELETE | ...
+  path       String // مسیر درخواست (کدام صفحه/endpoint خطا داد)
+  message    String // پیام خطا
+  name       String? // نوع استثنا (مثلا NotFoundException)
+  stack      String? // ردپای خطا (فقط برای خطاهای ۵xx)
+  tenantId   String? // فروشگاه مرتبط (از هدر x-tenant-id)
+  userId     String? // کاربر لاگین‌شده (در صورت وجود)
+  userEmail  String?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([statusCode])
+  @@index([tenantId])
+}
+
+// ====================================
 // SOCIAL (استودیوی محتوای اینستاگرام — انتشار دستیِ کمکی)
 // ====================================
 

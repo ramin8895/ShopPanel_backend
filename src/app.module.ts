@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ClsModule } from 'nestjs-cls';
 import { ScheduleModule } from '@nestjs/schedule';
 import { Request } from 'express';
@@ -9,6 +9,7 @@ import configuration from './config/configuration';
 import { PrismaModule } from './prisma/prisma.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 import { AuthModule } from './modules/auth/auth.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
@@ -94,6 +95,8 @@ import { AssistantModule } from './modules/assistant/assistant.module';
     // ماژول‌های بعدی: PlansModule, UsersModule (admin)
   ],
   providers: [
+    // فیلتر سراسری خطا: همه‌ی استثناها را ثبت می‌کند (ErrorLog)
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
     // JWT به‌صورت سراسری روی همه endpointها (مگر @Public)
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },

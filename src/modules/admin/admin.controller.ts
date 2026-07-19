@@ -161,4 +161,23 @@ export class AdminController {
   audit() {
     return this.admin.auditList();
   }
+
+  // ───────────── لاگ خطاها ─────────────
+
+  @Get('error-logs')
+  errorLogs(@Query('status') status?: string) {
+    return this.admin.listErrorLogs({
+      status: status ? Number(status) : undefined,
+    });
+  }
+
+  @Get('error-logs/stats')
+  errorStats() {
+    return this.admin.errorStats();
+  }
+
+  @Delete('error-logs')
+  clearErrorLogs(@CurrentUser() user: AuthUser) {
+    return this.admin.clearErrorLogs(user);
+  }
 }

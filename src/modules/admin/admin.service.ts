@@ -38,6 +38,37 @@ export class AdminService {
     return this.audit.list(150);
   }
 
+  // ───────────── لاگ خطاها (پشتیبانی و عیب‌یابی) ─────────────
+
+  /** فهرست خطاهای ثبت‌شده؛ با فیلتر اختیاری بر اساس کد وضعیت. */
+  listErrorLogs(params: { status?: number; limit?: number }) {
+    return this.prisma.errorLog.findMany({
+      where: params.status ? { statusCode: params.status } : {},
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(params.limit ?? 200, 500),
+    });
+  }
+
+  /** شمارش خطاها به تفکیک کد وضعیت (برای نمای کلی بالای صفحه). */
+  async errorStats() {
+    const rows = await this.prisma.errorLog.groupBy({
+      by: ['statusCode'],
+      _count: { _all: true },
+    });
+    const byStatus = rows
+      .map((r) => ({ status: r.statusCode, count: r._count._all }))
+      .sort((a, b) => b.count - a.count);
+    const total = byStatus.reduce((s, r) => s + r.count, 0);
+    return { total, byStatus };
+  }
+
+  /** پاک‌کردن همه‌ی لاگ‌های خطا. */
+  async clearErrorLogs(actor?: AuthUser) {
+    const { count } = await this.prisma.errorLog.deleteMany({});
+    await this.logAction(actor, 'errorlog.clear', undefined, { deleted: count });
+    return { deleted: count };
+  }
+
   /** گزارش کلی پلتفرم (KPI + فروشگاه‌های برتر) */
   async overview() {
     const since = new Date();
