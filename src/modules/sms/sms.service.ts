@@ -29,7 +29,10 @@ export class SmsService {
     const sender = config.get<string>('SMS_SENDER');
 
     if (kind === 'ippanel' && apiKey) {
-      this.provider = new IpPanelProvider(apiKey, sender);
+      // SMS_IPPANEL_URL اختیاری: برای عبور از بلاک CDN ایرانی روی سرور خارجی،
+      // می‌توان به یک پروکسیِ ایرانی اشاره داد.
+      const url = config.get<string>('SMS_IPPANEL_URL');
+      this.provider = new IpPanelProvider(apiKey, sender, url);
     } else if (kind === 'smsir' && apiKey) {
       this.provider = new SmsIrProvider(apiKey, sender);
     } else if (kind === 'kavenegar' && apiKey) {

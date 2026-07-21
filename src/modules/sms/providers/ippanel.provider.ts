@@ -8,12 +8,17 @@ import { SmsProvider } from './sms-provider.interface';
  * مرجع: https://docs.ippanel.com/docs/send/webservice
  */
 export class IpPanelProvider implements SmsProvider {
-  private readonly endpoint = 'https://edge.ippanel.com/v1/api/send';
+  private readonly endpoint: string;
 
   constructor(
     private readonly apiKey: string,
     private readonly fromNumber?: string,
-  ) {}
+    // برای عبور از بلاکِ CDN ایرانی روی سرورهای خارجی می‌توان با
+    // SMS_IPPANEL_URL آدرس را به یک پروکسیِ ایرانی تغییر داد.
+    endpoint?: string,
+  ) {
+    this.endpoint = endpoint || 'https://edge.ippanel.com/v1/api/send';
+  }
 
   /** شماره را به قالب E.164 ایران تبدیل می‌کند (۰۹… → +989…). */
   private toE164(phone: string): string {
