@@ -4,13 +4,15 @@ import { SmsProvider } from './providers/sms-provider.interface';
 import { LogSmsProvider } from './providers/log.provider';
 import { KavenegarProvider } from './providers/kavenegar.provider';
 import { SmsIrProvider } from './providers/smsir.provider';
+import { IpPanelProvider } from './providers/ippanel.provider';
 
 /**
  * لایه‌ی انتزاعی پیامک. provider را از روی env انتخاب می‌کند:
- *   SMS_PROVIDER = log | kavenegar | smsir   (پیش‌فرض: log)
- *   SMS_API_KEY, SMS_SENDER                   (برای kavenegar / smsir)
+ *   SMS_PROVIDER = log | ippanel | kavenegar | smsir   (پیش‌فرض: log)
+ *   SMS_API_KEY, SMS_SENDER                   (برای سرویس‌دهنده‌ی واقعی)
+ *     - ippanel: SMS_API_KEY = توکن API، SMS_SENDER = شماره خط (E.164، مثل +983000505)
  *     - smsir: SMS_API_KEY = کلید API، SMS_SENDER = شماره خط
- * کمپین/سبد رهاشده/اعلان سفارش از همین سرویس استفاده می‌کنند.
+ * کمپین/سبد رهاشده/اعلان سفارش/کد تأیید از همین سرویس استفاده می‌کنند.
  */
 @Injectable()
 export class SmsService {
@@ -22,7 +24,9 @@ export class SmsService {
     const apiKey = config.get<string>('SMS_API_KEY');
     const sender = config.get<string>('SMS_SENDER');
 
-    if (kind === 'smsir' && apiKey) {
+    if (kind === 'ippanel' && apiKey) {
+      this.provider = new IpPanelProvider(apiKey, sender);
+    } else if (kind === 'smsir' && apiKey) {
       this.provider = new SmsIrProvider(apiKey, sender);
     } else if (kind === 'kavenegar' && apiKey) {
       this.provider = new KavenegarProvider(apiKey, sender);

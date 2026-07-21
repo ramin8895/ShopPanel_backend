@@ -1,0 +1,62 @@
+import { SmsProvider } from './sms-provider.interface';
+
+/**
+ * سرویس‌دهنده‌ی ippanel (edge API). با SMS_PROVIDER=ippanel فعال می‌شود.
+ *   SMS_API_KEY = توکن API (هدر Authorization)
+ *   SMS_SENDER  = شماره خط ارسال به‌صورت E.164 (مثلاً +983000505)
+ * از روش webservice برای ارسال متن ساده استفاده می‌کند.
+ * مرجع: https://docs.ippanel.com/docs/send/webservice
+ */
+export class IpPanelProvider implements SmsProvider {
+  private readonly endpoint = 'https://edge.ippanel.com/v1/api/send';
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly fromNumber?: string,
+  ) {}
+
+  /** شماره را به قالب E.164 ایران تبدیل می‌کند (۰۹… → +989…). */
+  private toE164(phone: string): string {
+    const p = phone.trim().replace(/[\s-]/g, '');
+    if (p.startsWith('+')) return p;
+    if (p.startsWith('0098')) return '+' + p.slice(2);
+    if (p.startsWith('98')) return '+' + p;
+    if (p.startsWith('0')) return '+98' + p.slice(1);
+    return '+98' + p;
+  }
+
+  /** شماره‌ی خط فرستنده را با + شروع می‌کند (ippanel قالب E.164 می‌خواهد). */
+  private sender(): string | undefined {
+    if (!this.fromNumber) return undefined;
+    const s = this.fromNumber.trim();
+    return s.startsWith('+') ? s : '+' + s.replace(/^0+/, '');
+  }
+
+  async send(to: string, text: string): Promise<void> {
+    const res = await fetch(this.endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: this.apiKey,
+      },
+      body: JSON.stringify({
+        sending_type: 'webservice',
+        from_number: this.sender(),
+        message: text,
+        params: { recipients: [this.toE164(to)] },
+      }),
+    });
+
+    if (!res.ok) {
+      throw new Error(`ippanel send failed (HTTP ${res.status})`);
+    }
+    // پاسخ موفق: { data: {...}, meta: { status: true, ... } }
+    const data: { meta?: { status?: boolean; message?: string } } = await res
+      .json()
+      .catch(() => ({}));
+    if (data.meta && data.meta.status === false) {
+      throw new Error(`ippanel error: ${data.meta.message ?? 'unknown'}`);
+    }
+  }
+}
