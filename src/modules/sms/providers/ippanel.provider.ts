@@ -59,27 +59,66 @@ export class IpPanelProvider implements SmsProvider {
     });
   }
 
-  /** ارسال درخواست به ippanel و بررسی پاسخ. */
+  /**
+   * ارسال درخواست به ippanel و بررسی پاسخ.
+   * خطاهای ۵xx (مثل 502 Bad Gateway) معمولاً گذرا هستند؛ تا ۳ بار با
+   * فاصله‌ی کوتاه تلاش می‌کند. در صورت شکست نهایی، بدنه‌ی پاسخ هم در پیام
+   * خطا می‌آید تا علت در لاگ دیده شود.
+   */
   private async post(body: Record<string, unknown>): Promise<void> {
-    const res = await fetch(this.endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: this.apiKey,
-      },
-      body: JSON.stringify(body),
-    });
+    const payload = JSON.stringify(body);
+    let lastErr = '';
 
-    if (!res.ok) {
-      throw new Error(`ippanel send failed (HTTP ${res.status})`);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      let res: Response;
+      try {
+        res = await fetch(this.endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: this.apiKey,
+          },
+          body: payload,
+        });
+      } catch (e) {
+        lastErr = `network error: ${(e as Error).message}`;
+        if (attempt < 3) {
+          await this.delay(attempt * 500);
+          continue;
+        }
+        throw new Error(`ippanel ${lastErr}`);
+      }
+
+      const text = await res.text().catch(() => '');
+
+      if (res.ok) {
+        // پاسخ موفق: { data: {...}, meta: { status: true, ... } }
+        let data: { meta?: { status?: boolean; message?: string } } = {};
+        try {
+          data = JSON.parse(text);
+        } catch {
+          /* بدنه‌ی غیر-JSON؛ اگر HTTP 2xx باشد موفق در نظر می‌گیریم */
+        }
+        if (data.meta && data.meta.status === false) {
+          throw new Error(
+            `ippanel error: ${data.meta.message ?? 'unknown'}`,
+          );
+        }
+        return;
+      }
+
+      lastErr = `HTTP ${res.status} — ${text.slice(0, 200)}`;
+      // فقط خطاهای سرور (۵xx) قابل‌تکرارند؛ ۴xx (توکن/اعتبار) بی‌فایده‌اند
+      if (res.status >= 500 && attempt < 3) {
+        await this.delay(attempt * 500);
+        continue;
+      }
+      throw new Error(`ippanel send failed (${lastErr})`);
     }
-    // پاسخ موفق: { data: {...}, meta: { status: true, ... } }
-    const data: { meta?: { status?: boolean; message?: string } } = await res
-      .json()
-      .catch(() => ({}));
-    if (data.meta && data.meta.status === false) {
-      throw new Error(`ippanel error: ${data.meta.message ?? 'unknown'}`);
-    }
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise((r) => setTimeout(r, ms));
   }
 }
