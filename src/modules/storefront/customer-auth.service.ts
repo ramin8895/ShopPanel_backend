@@ -93,10 +93,49 @@ export class CustomerAuthService {
     const id = this.resolveCustomerId(tenantId, authHeader);
     const customer = await this.prisma.customer.findFirst({
       where: { id, tenantId },
-      select: { id: true, phone: true, fullName: true, email: true },
+      select: {
+        id: true,
+        phone: true,
+        fullName: true,
+        email: true,
+        address: true,
+        loyaltyPoints: true,
+      },
     });
     if (!customer) throw new UnauthorizedException();
     return customer;
+  }
+
+  /** ویرایش پروفایل مشتریِ وارد‌شده (نام، ایمیل، آدرس). */
+  async updateProfile(
+    tenantId: string,
+    authHeader: string | undefined,
+    dto: {
+      fullName?: string;
+      email?: string;
+      address?: Record<string, unknown>;
+    },
+  ) {
+    const id = this.resolveCustomerId(tenantId, authHeader);
+    // مالکیت با توکن تأیید شده (tenantId داخل توکن چک شده)
+    return this.prisma.customer.update({
+      where: { id },
+      data: {
+        ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
+        ...(dto.email !== undefined ? { email: dto.email || null } : {}),
+        ...(dto.address !== undefined
+          ? { address: dto.address as any }
+          : {}),
+      },
+      select: {
+        id: true,
+        phone: true,
+        fullName: true,
+        email: true,
+        address: true,
+        loyaltyPoints: true,
+      },
+    });
   }
 
   /** سفارش‌های مشتری لاگین‌کرده */

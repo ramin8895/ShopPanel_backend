@@ -1,4 +1,14 @@
-import { IsNotEmpty, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
 
 export class CustomerRegisterDto {
   @IsString()
@@ -23,4 +33,15 @@ export class CustomerLoginDto {
   @IsString()
   @IsNotEmpty({ message: 'رمز عبور را وارد کنید' })
   password: string;
+}
+
+export class UpdateCustomerProfileDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) fullName?: string;
+  // رشته‌ی خالی = پاک‌کردن ایمیل؛ در غیر این‌صورت باید ایمیل معتبر باشد
+  @IsOptional()
+  @ValidateIf((o) => o.email !== '')
+  @IsEmail({}, { message: 'ایمیل معتبر نیست' })
+  email?: string;
+  // آدرس ذخیره‌شده: { fullName, phone, address, postalCode }
+  @IsOptional() @IsObject() address?: Record<string, unknown>;
 }

@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -21,6 +22,7 @@ import { NotifyStockDto } from './dto/notify-stock.dto';
 import {
   CustomerLoginDto,
   CustomerRegisterDto,
+  UpdateCustomerProfileDto,
 } from './dto/customer-auth.dto';
 import { Public } from '../../common/decorators/auth.decorators';
 
@@ -69,6 +71,17 @@ export class StorefrontController {
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.customerAuth.me(tenantId, auth);
+  }
+
+  /** ویرایش پروفایل مشتریِ وارد‌شده (نام، ایمیل، آدرس) */
+  @Patch('profile')
+  async updateProfile(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Body() dto: UpdateCustomerProfileDto,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.customerAuth.updateProfile(tenantId, auth, dto);
   }
 
   @Get('my-orders')
