@@ -237,6 +237,8 @@ model Category {
   createdAt   DateTime   @default(now())
 
   products Product[]
+  // بخش‌های سفارشی صفحه‌ی این دسته (صفحه‌سازِ دسته)
+  homeSections HomeSection[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -802,6 +804,9 @@ model HomeSection {
   id        String            @id @default(uuid())
   tenantId  String
   tenant    Tenant            @relation(fields: [tenantId], references: [id])
+  // null = صفحه‌ی اصلی؛ مقداردار = صفحه‌ی همان دسته‌بندی
+  categoryId String?
+  category   Category?        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   type      HomeSectionType
   title     String? // عنوان نمایشی بخش (اختیاری)
   isActive  Boolean           @default(true)
@@ -813,6 +818,7 @@ model HomeSection {
   updatedAt DateTime          @updatedAt
 
   @@index([tenantId])
+  @@index([categoryId])
 }
 
 // آیتم دستی یک بخش (استوری/بنر/لوگوی برند)

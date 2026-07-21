@@ -19,24 +19,29 @@ export class HomeSectionsService {
     return this.cls.get<string>('tenantId');
   }
 
-  list() {
+  /**
+   * فهرست بخش‌ها. categoryId=null → صفحه‌ی اصلی؛ مقداردار → صفحه‌ی همان دسته.
+   */
+  list(categoryId?: string | null) {
     return this.prisma.homeSection.findMany({
-      where: { tenantId: this.tenantId() },
+      where: { tenantId: this.tenantId(), categoryId: categoryId ?? null },
       orderBy: { sortOrder: 'asc' },
       include: { items: { orderBy: { sortOrder: 'asc' } } },
     });
   }
 
   async create(dto: CreateHomeSectionDto) {
-    // بخش جدید انتهای لیست قرار می‌گیرد
+    const categoryId = dto.categoryId ?? null;
+    // بخش جدید انتهای لیستِ همان صفحه (اصلی یا دسته) قرار می‌گیرد
     const last = await this.prisma.homeSection.findFirst({
-      where: { tenantId: this.tenantId() },
+      where: { tenantId: this.tenantId(), categoryId },
       orderBy: { sortOrder: 'desc' },
       select: { sortOrder: true },
     });
     return this.prisma.homeSection.create({
       data: {
         tenantId: this.tenantId(),
+        categoryId,
         type: dto.type,
         title: dto.title ?? null,
         isActive: dto.isActive ?? true,

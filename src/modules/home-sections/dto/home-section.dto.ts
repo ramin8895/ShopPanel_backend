@@ -24,6 +24,8 @@ export class CreateHomeSectionDto {
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsObject() config?: Record<string, unknown>;
+  // null/غایب = صفحه‌ی اصلی؛ مقداردار = صفحه‌ی همان دسته‌بندی
+  @IsOptional() @IsString() categoryId?: string;
 }
 
 export class UpdateHomeSectionDto {

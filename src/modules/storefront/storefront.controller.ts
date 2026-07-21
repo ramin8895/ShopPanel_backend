@@ -162,6 +162,16 @@ export class StorefrontController {
     return this.storefront.getCategory(tenantId, slug);
   }
 
+  /** بخش‌های سفارشیِ صفحه‌ی یک دسته (صفحه‌سازِ دسته) */
+  @Get('categories/:slug/sections')
+  async categorySections(
+    @Headers('x-store-host') host: string,
+    @Param('slug') slug: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.getCategorySections(tenantId, slug);
+  }
+
   @Get('brands')
   async brands(@Headers('x-store-host') host: string) {
     const tenantId = await this.tenantFromHost(host);

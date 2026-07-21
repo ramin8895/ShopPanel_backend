@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { HomeSectionsService } from './home-sections.service';
@@ -23,8 +24,8 @@ export class HomeSectionsController {
   constructor(private readonly sections: HomeSectionsService) {}
 
   @Get()
-  list() {
-    return this.sections.list();
+  list(@Query('categoryId') categoryId?: string) {
+    return this.sections.list(categoryId || null);
   }
 
   @Post()

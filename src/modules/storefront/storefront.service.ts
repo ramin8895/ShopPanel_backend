@@ -365,9 +365,9 @@ export class StorefrontService {
           orderBy: { createdAt: 'desc' },
           take: 8,
         }),
-        // بخش‌های قابل‌تعریف صفحه‌ی اصلی (صفحه‌ساز پنل)
+        // بخش‌های قابل‌تعریف صفحه‌ی اصلی (categoryId=null → فقط صفحه‌ی اصلی)
         this.prisma.homeSection.findMany({
-          where: { tenantId, isActive: true },
+          where: { tenantId, isActive: true, categoryId: null },
           orderBy: { sortOrder: 'asc' },
           include: { items: { orderBy: { sortOrder: 'asc' } } },
         }),
@@ -377,8 +377,21 @@ export class StorefrontService {
       .filter((p) => Number(p.compareAtPrice) > Number(p.price))
       .slice(0, 10);
 
-    // داده‌ی پویا برای بخش‌هایی که به آن نیاز دارند
-    const sections = await Promise.all(
+    const sections = await this.enrichSections(tenantId, rawSections, discounted);
+
+    return { slides, categories, discounted, newest, sections };
+  }
+
+  /**
+   * داده‌ی پویا را به بخش‌ها می‌افزاید (AMAZING→تخفیف‌ها، BEST_SELLERS→پرفروش‌ها،
+   * CATEGORY_BOXES→محصولات هر دسته). بین صفحه‌ی اصلی و صفحه‌ی دسته مشترک است.
+   */
+  private enrichSections(
+    tenantId: string,
+    rawSections: any[],
+    discounted: unknown[],
+  ) {
+    return Promise.all(
       rawSections.map(async (s) => {
         let data: unknown = null;
         if (s.type === 'AMAZING') {
@@ -416,8 +429,36 @@ export class StorefrontService {
         };
       }),
     );
+  }
 
-    return { slides, categories, discounted, newest, sections };
+  /** بخش‌های سفارشیِ فعالِ صفحه‌ی یک دسته (صفحه‌سازِ دسته). */
+  async getCategorySections(tenantId: string, categorySlug: string) {
+    const category = await this.prisma.category.findFirst({
+      where: { tenantId, slug: categorySlug },
+      select: { id: true },
+    });
+    if (!category) return [];
+
+    const [rawSections, discountCandidates] = await Promise.all([
+      this.prisma.homeSection.findMany({
+        where: { tenantId, categoryId: category.id, isActive: true },
+        orderBy: { sortOrder: 'asc' },
+        include: { items: { orderBy: { sortOrder: 'asc' } } },
+      }),
+      this.prisma.product.findMany({
+        where: { tenantId, status: 'ACTIVE', compareAtPrice: { not: null } },
+        select: StorefrontService.productCardSelect,
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+    ]);
+    if (rawSections.length === 0) return [];
+
+    const discounted = discountCandidates
+      .filter((p) => Number(p.compareAtPrice) > Number(p.price))
+      .slice(0, 10);
+
+    return this.enrichSections(tenantId, rawSections, discounted);
   }
 
   /** پرفروش‌ترین محصولات بر اساس مجموع تعداد در آیتم‌های سفارش */
