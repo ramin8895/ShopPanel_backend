@@ -33,6 +33,34 @@ export class IpPanelProvider implements SmsProvider {
   }
 
   async send(to: string, text: string): Promise<void> {
+    await this.post({
+      sending_type: 'webservice',
+      from_number: this.sender(),
+      message: text,
+      params: { recipients: [this.toE164(to)] },
+    });
+  }
+
+  /**
+   * ارسال با الگو (برای کد تأیید روی خط خدماتی).
+   * مرجع: https://docs.ippanel.com/docs/send/pattern
+   */
+  async sendPattern(
+    to: string,
+    patternCode: string,
+    params: Record<string, string>,
+  ): Promise<void> {
+    await this.post({
+      sending_type: 'pattern',
+      from_number: this.sender(),
+      code: patternCode,
+      recipients: [this.toE164(to)],
+      params,
+    });
+  }
+
+  /** ارسال درخواست به ippanel و بررسی پاسخ. */
+  private async post(body: Record<string, unknown>): Promise<void> {
     const res = await fetch(this.endpoint, {
       method: 'POST',
       headers: {
@@ -40,12 +68,7 @@ export class IpPanelProvider implements SmsProvider {
         Accept: 'application/json',
         Authorization: this.apiKey,
       },
-      body: JSON.stringify({
-        sending_type: 'webservice',
-        from_number: this.sender(),
-        message: text,
-        params: { recipients: [this.toE164(to)] },
-      }),
+      body: JSON.stringify(body),
     });
 
     if (!res.ok) {

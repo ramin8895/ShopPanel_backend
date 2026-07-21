@@ -63,7 +63,8 @@ export class OtpService {
       },
     });
 
-    await this.sms.send(phone, `کد ورود شما به نکس‌کارت: ${code}`);
+    // اگر الگوی OTP تنظیم شده باشد با pattern می‌رود، وگرنه متن ساده
+    await this.sms.sendOtp(phone, code);
     // در حالت توسعه (SMS_PROVIDER=log) کد در لاگ سرور دیده می‌شود.
     this.logger.log(`OTP ${purpose} for ${phone} generated`);
   }

@@ -18,6 +18,10 @@ import { IpPanelProvider } from './providers/ippanel.provider';
 export class SmsService {
   private readonly logger = new Logger('SmsService');
   private readonly provider: SmsProvider;
+  /** کد الگوی OTP (اگر تنظیم شده باشد، کد تأیید با pattern فرستاده می‌شود) */
+  private readonly otpPattern?: string;
+  /** نام متغیر کد در الگو (پیش‌فرض: code) */
+  private readonly otpPatternVar: string;
 
   constructor(private readonly config: ConfigService) {
     const kind = (config.get<string>('SMS_PROVIDER') || 'log').toLowerCase();
@@ -33,6 +37,9 @@ export class SmsService {
     } else {
       this.provider = new LogSmsProvider();
     }
+
+    this.otpPattern = config.get<string>('SMS_OTP_PATTERN') || undefined;
+    this.otpPatternVar = config.get<string>('SMS_OTP_PATTERN_VAR') || 'code';
   }
 
   /** ارسال پیامک. خطا نباید جریان اصلی را بشکند (fire-and-forget). */
@@ -42,5 +49,38 @@ export class SmsService {
     } catch (e) {
       this.logger.warn(`SMS to ${to} failed: ${(e as Error).message}`);
     }
+  }
+
+  /** ارسال با الگو؛ اگر provider الگو نداشته باشد، هیچ کاری نمی‌کند و false برمی‌گرداند. */
+  async sendPattern(
+    to: string,
+    patternCode: string,
+    params: Record<string, string>,
+  ): Promise<boolean> {
+    if (!this.provider.sendPattern) return false;
+    try {
+      await this.provider.sendPattern(to, patternCode, params);
+      return true;
+    } catch (e) {
+      this.logger.warn(
+        `SMS pattern to ${to} failed: ${(e as Error).message}`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * ارسال کد تأیید. اگر SMS_OTP_PATTERN تنظیم شده و provider الگو دارد،
+   * از الگو (خط خدماتی — مطمئن‌تر برای OTP) استفاده می‌کند؛ وگرنه متن ساده.
+   */
+  async sendOtp(to: string, code: string): Promise<void> {
+    if (this.otpPattern && this.provider.sendPattern) {
+      const ok = await this.sendPattern(to, this.otpPattern, {
+        [this.otpPatternVar]: code,
+      });
+      if (ok) return;
+      // اگر الگو ناموفق بود، به متن ساده برگرد
+    }
+    await this.send(to, `کد ورود شما به نکس‌کارت: ${code}`);
   }
 }
