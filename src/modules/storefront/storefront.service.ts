@@ -76,6 +76,8 @@ export class StorefrontService {
             metaDescription: true,
             announcement: true,
             googleSiteVerification: true,
+            enamadCode: true,
+            zarinpalCode: true,
           },
         },
       },

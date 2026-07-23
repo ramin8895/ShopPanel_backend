@@ -542,6 +542,8 @@ model StoreSettings {
   metaDescription String?
   announcement    String? // متن نوار اعلان بالای فروشگاه (خالی = مخفی)
   googleSiteVerification String? // توکن تأیید Google Search Console (متا‌تگ)
+  enamadCode      String? // کد/اسنیپت نماد اعتماد الکترونیکی (اینماد) — خالی=مخفی
+  zarinpalCode    String? // کد/اسنیپت نماد زرین‌پال — خالی=مخفی
   reviewsNeedApproval Boolean @default(false) // نظرات قبل از نمایش نیاز به تأیید مدیر دارند؟
   loyaltyEnabled  Boolean  @default(false) // باشگاه مشتریان فعال است؟
   loyaltyPercent  Int      @default(0) // درصد مبلغ سفارش که به امتیاز تبدیل می‌شود

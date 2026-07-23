@@ -34,6 +34,8 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() metaDescription?: string;
   @IsOptional() @IsString() announcement?: string;
   @IsOptional() @IsString() googleSiteVerification?: string;
+  @IsOptional() @IsString() enamadCode?: string;
+  @IsOptional() @IsString() zarinpalCode?: string;
   @IsOptional() @IsBoolean() reviewsNeedApproval?: boolean;
   @IsOptional() @IsBoolean() loyaltyEnabled?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(100) loyaltyPercent?: number;
