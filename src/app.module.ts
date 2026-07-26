@@ -39,6 +39,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { SocialModule } from './modules/social/social.module';
 import { HomeSectionsModule } from './modules/home-sections/home-sections.module';
 import { AssistantModule } from './modules/assistant/assistant.module';
+import { LumiereModule } from './modules/lumiere/lumiere.module';
 
 @Module({
   imports: [
@@ -92,6 +93,8 @@ import { AssistantModule } from './modules/assistant/assistant.module';
     SocialModule,
     HomeSectionsModule,
     AssistantModule,
+    // یکپارچه‌سازی با لومیر (موتور جست‌وجوی هوشمند کالا)
+    LumiereModule,
     // ماژول‌های بعدی: PlansModule, UsersModule (admin)
   ],
   providers: [

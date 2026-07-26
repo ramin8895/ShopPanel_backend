@@ -683,6 +683,10 @@ enum IntegrationType {
   SEARCH_CONSOLE
   TOROB
   GOOGLE_ANALYTICS
+  // لومیر — موتور جست‌وجوی هوشمند کالا. فروشنده با فعال‌کردن آن، کاتالوگش
+  // در lumiere ایندکس می‌شود و کاربران از آنجا به فروشگاه خودش هدایت می‌شوند.
+  // تنظیمات در فیلد config نگه‌داری می‌شود (LumiereConfig در lumiere.service.ts).
+  LUMIERE
 }
 
 enum IntegrationStatus {
