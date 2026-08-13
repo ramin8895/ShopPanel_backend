@@ -11,6 +11,7 @@ import {
   Res,
   BadRequestException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { StorefrontService } from './storefront.service';
 import { CustomerAuthService } from './customer-auth.service';
@@ -30,7 +31,16 @@ import { Public } from '../../common/decorators/auth.decorators';
  * همه‌ی endpointها عمومی هستند (مشتری توکن ندارد).
  * فروشگاه از روی هدر `x-store-host` تشخیص داده می‌شود که storefront می‌فرستد.
  * (نمی‌توان از Host واقعی استفاده کرد چون در توسعه localhost است.)
+ *
+ * ⚠️ نکته‌ی امنیتی: چون tenant از هدرِ کلاینت می‌آید، هرکسی می‌تواند
+ * `x-store-host` هر فروشگاهی را بفرستد. سقف نرخ روی endpointهای نویسنده
+ * (سفارش، نظر، پرسش، اعلان موجودی، اعتبارسنجی کوپن) حداقل کاری است که جلوی
+ * سوءاستفاده را می‌گیرد؛ nginx هم لایه‌ی جلوتر است.
  */
+// سقف‌های نرخ برای endpointهایی که چیزی می‌نویسند یا قابل brute-force اند
+const WRITE_LIMIT = { default: { limit: 5, ttl: 600_000 } }; // ۵ در ۱۰ دقیقه
+const CUSTOMER_AUTH_LIMIT = { default: { limit: 10, ttl: 600_000 } };
+
 @Public()
 @Controller('storefront')
 export class StorefrontController {
@@ -46,6 +56,7 @@ export class StorefrontController {
   }
 
   // ───────────── احراز هویت مشتری ─────────────
+  @Throttle(CUSTOMER_AUTH_LIMIT)
   @Post('auth/register')
   async register(
     @Headers('x-store-host') host: string,
@@ -55,6 +66,7 @@ export class StorefrontController {
     return this.customerAuth.register(tenantId, dto);
   }
 
+  @Throttle(CUSTOMER_AUTH_LIMIT)
   @Post('auth/login')
   async customerLogin(
     @Headers('x-store-host') host: string,
@@ -198,7 +210,13 @@ export class StorefrontController {
     return this.storefront.getCheckoutOptions(tenantId);
   }
 
-  /** اعتبارسنجی کد تخفیف (نمایش زنده‌ی مبلغ تخفیف در تسویه) */
+  /**
+   * اعتبارسنجی کد تخفیف (نمایش زنده‌ی مبلغ تخفیف در تسویه)
+   * ⚠️ این یک اوراکل بدون احراز هویت برای شمردن کدهای تخفیف فروشنده است؛
+   * سقف نرخ فقط سرعتش را می‌گیرد. اصلاح ساختاری: اعتبارسنجی نهایی هنگام
+   * ثبت سفارش انجام شود (که می‌شود) و این endpoint در فاز بعد محدودتر شود.
+   */
+  @Throttle(WRITE_LIMIT)
   @Post('coupon/validate')
   async validateCoupon(
     @Headers('x-store-host') host: string,
@@ -280,6 +298,7 @@ export class StorefrontController {
   }
 
   /** ثبت درخواست «خبرم کن وقتی موجود شد» (احراز هویت اختیاری) */
+  @Throttle(WRITE_LIMIT)
   @Post('products/:slug/notify-stock')
   async notifyStock(
     @Headers('x-store-host') host: string,
@@ -314,6 +333,7 @@ export class StorefrontController {
   }
 
   /** ثبت نظر (فقط مشتری وارد‌شده) */
+  @Throttle(WRITE_LIMIT)
   @Post('products/:slug/reviews')
   async createReview(
     @Headers('x-store-host') host: string,
@@ -337,6 +357,7 @@ export class StorefrontController {
     return this.storefront.getProductQuestions(tenantId, slug);
   }
 
+  @Throttle(WRITE_LIMIT)
   @Post('products/:slug/questions')
   async createQuestion(
     @Headers('x-store-host') host: string,
@@ -371,6 +392,9 @@ export class StorefrontController {
     return this.storefront.getPage(tenantId, slug);
   }
 
+  // ثبت سفارش: کمی بازتر از بقیه (خریدار ممکن است چند بار تلاش کند)
+  // ولی نه آن‌قدر که بتوان انبوه سفارش ساختگی ساخت.
+  @Throttle({ default: { limit: 10, ttl: 600_000 } })
   @Post('orders')
   async createOrder(
     @Headers('x-store-host') host: string,

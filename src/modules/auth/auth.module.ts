@@ -17,7 +17,9 @@ import { SmsModule } from '../sms/sms.module';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('JWT_SECRET'),
-        signOptions: { expiresIn: config.get<string>('JWT_EXPIRES_IN', '7d') },
+        // پیش‌فرض ۳۰ روز: فروشنده تا یک ماه لاگین می‌ماند و هر بار بازگشت
+        // نیازی به ورود دوباره ندارد.
+        signOptions: { expiresIn: config.get<string>('JWT_EXPIRES_IN', '30d') },
       }),
     }),
   ],

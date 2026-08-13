@@ -185,7 +185,7 @@ PORT=4000
 NODE_ENV=production
 PLATFORM_DOMAIN=nexcart.ir
 JWT_SECRET=CHANGE_ME_LONG_RANDOM
-JWT_EXPIRES_IN=7d
+JWT_EXPIRES_IN=30d
 PUBLIC_BASE_URL=https://api.nexcart.ir
 FRONTEND_URL=https://dash.nexcart.ir
 SERVER_IP=SERVER_IP
@@ -275,6 +275,12 @@ curl -s http://127.0.0.1:3001 | head -c 100   # استورفرانت
 
 ```bash
 cd /var/www/nexcart/saas-store-backend/deploy/nginx
+
+# اول اسنیپت‌های مشترک و zone های محدودسازی نرخ (بدون این‌ها کانفیگ‌ها خطا می‌دهند)
+mkdir -p /etc/nginx/snippets
+cp snippets/nexcart-proxy.conf snippets/nexcart-security.conf /etc/nginx/snippets/
+cp conf.d/nexcart-limits.conf conf.d/nexcart-gzip.conf /etc/nginx/conf.d/
+
 cp nexcart.ir.conf dash.nexcart.ir.conf api.nexcart.ir.conf wildcard.nexcart.ir.conf /etc/nginx/sites-available/
 ln -sf /etc/nginx/sites-available/nexcart.ir.conf          /etc/nginx/sites-enabled/
 ln -sf /etc/nginx/sites-available/dash.nexcart.ir.conf     /etc/nginx/sites-enabled/
@@ -381,7 +387,108 @@ npx ts-node prisma/activate-tenant.ts myshop
 ```bash
 cd /var/www/nexcart/saas-store-backend && bash deploy/scripts/deploy.sh
 ```
-(این اسکریپت برای هر سه اپ: pull، نصب، migrate، build و ری‌استارت PM2 را انجام می‌دهد.)
+(این اسکریپت برای هر سه اپ: pull، نصب، migrate، build و ری‌استارت PM2 را انجام می‌دهد.
+قبل از migration خودش بکاپ می‌گیرد و بعد از ری‌استارت `/api/health` را چک می‌کند.)
+
+---
+
+# بخش ۱۲ — بکاپ (اجباری، قبل از این‌که فروشگاه واقعی روی سرور بیاید)
+
+بدون این بخش، یک `DROP` اشتباه یا از دست رفتن سرور یعنی از دست رفتن کل داده‌ی
+فروشنده‌ها. این تنها چیزی در کل راهنماست که برگشت‌ناپذیر است.
+
+### ۱۲.۱) پیش‌نیازها و رمز بکاپ
+
+```bash
+apt install -y postgresql-client rsync gnupg
+openssl rand -base64 48 > /root/.nexcart-backup-pass
+chmod 600 /root/.nexcart-backup-pass
+```
+
+> ⚠️ یک نسخه از محتوای `/root/.nexcart-backup-pass` را **بیرون از سرور** نگه دار
+> (مثلاً در پسوردمنیجر خودت). اگر این عبارت گم شود، هیچ‌کدام از بکاپ‌های
+> رمزگذاری‌شده قابل بازیابی نیستند.
+
+### ۱۲.۲) مقصد خارج از سرور
+
+بکاپی که فقط روی همان سرور باشد، در برابر از دست رفتن سرور محافظت نمی‌کند.
+با `rclone` یک remote بساز (Backblaze B2 تا ۱۰ گیگ رایگان است، یا فضای ابری
+آروان/پارس‌پک):
+
+```bash
+curl https://rclone.org/install.sh | bash
+rclone config          # یک remote به اسم b2 (یا هر اسمی) بساز
+```
+
+بعد در `/var/www/nexcart/saas-store-backend/.env` اضافه کن:
+
+```
+RCLONE_REMOTE=b2:nexcart-backup
+```
+
+### ۱۲.۳) کران روزانه
+
+```bash
+crontab -e
+```
+```cron
+0 3 * * *   bash /var/www/nexcart/saas-store-backend/deploy/scripts/backup.sh cron    >> /var/log/nexcart-backup.log 2>&1
+0 */6 * * * bash /var/www/nexcart/saas-store-backend/deploy/scripts/backup.sh db-only >> /var/log/nexcart-backup.log 2>&1
+```
+
+### ۱۲.۴) تمرین بازیابی — این مرحله را رد نکن
+
+**بکاپِ تست‌نشده بکاپ نیست.** یک بار همین حالا و بعد ماهی یک بار:
+
+```bash
+bash deploy/scripts/restore.sh /var/backups/nexcart/db/<آخرین-فایل>.dump.gpg
+```
+
+اسکریپت روی یک دیتابیس آزمایشی بازیابی می‌کند و تعداد ردیف جدول‌های اصلی را
+چاپ می‌کند. همان کوئری را روی دیتابیس اصلی بزن و اعداد را مقایسه کن. اگر
+خواندند، بکاپ واقعاً کار می‌کند.
+
+---
+
+# بخش ۱۳ — چرخش لاگ و مانیتورینگ
+
+### ۱۳.۱) چرخش لاگ PM2
+
+روی سرور بدون logrotate، لاگ‌ها تا پر شدن دیسک رشد می‌کنند و آن‌وقت Postgres
+نوشتن را متوقف می‌کند و **همه‌ی سفارش‌ها fail می‌شوند**.
+
+```bash
+pm2 install pm2-logrotate
+pm2 set pm2-logrotate:max_size 10M
+pm2 set pm2-logrotate:retain 7
+pm2 set pm2-logrotate:compress true
+```
+
+### ۱۳.۲) پاک‌سازی جدول ErrorLog
+
+فیلتر سراسری خطا هر استثنا را در جدول `ErrorLog` می‌نویسد و این جدول سقف ندارد:
+
+```bash
+crontab -e
+```
+```cron
+30 3 * * * psql "$DATABASE_URL" -c "DELETE FROM \"ErrorLog\" WHERE \"createdAt\" < now() - interval '30 days';" >> /var/log/nexcart-cleanup.log 2>&1
+```
+
+### ۱۳.۳) مانیتورینگ بیرونی
+
+مانیتورینگ باید **بیرون از سرور** باشد؛ ابزاری که روی همان VPS نصب شود وقتی
+سرور بخوابد چیزی به تو نمی‌گوید. در [UptimeRobot](https://uptimerobot.com)
+(رایگان، ۵۰ مانیتور) این چهار آدرس را اضافه کن:
+
+| آدرس | انتظار |
+|---|---|
+| `https://api.nexcart.ir/api/health` | ۲۰۰ با `{"ok":true}` |
+| `https://dash.nexcart.ir` | ۲۰۰ |
+| `https://<یک-فروشگاه>.nexcart.ir` | ۲۰۰ |
+| `https://nexcart.ir` | ۲۰۰ |
+
+هشدار را به یک ربات تلگرام وصل کن (رایگان و سریع‌تر از ایمیل).
 
 ---
 
@@ -423,6 +530,9 @@ git clone https://TOKEN@github.com/ramin8895/ShopPanel_storefront.git storefront
 - [ ] بخش ۵: دیتابیس و کاربر ساخته شد
 - [ ] بخش ۶: کد کلون و فایل‌های env پر شدند
 - [ ] بخش ۷: هر سه نصب/migrate/build و با PM2 اجرا شدند
-- [ ] بخش ۸: کانفیگ Nginx گذاشته شد
+- [ ] بخش ۸: اسنیپت‌ها + zone های rate limit + کانفیگ Nginx گذاشته شد
 - [ ] بخش ۹: SSL ثابت + wildcard صادر شد و nginx reload شد
 - [ ] بخش ۱۰: اولین فروشگاه ساخته و فعال شد و روی ساب‌دامین بالا آمد
+- [ ] بخش ۱۲: بکاپ خودکار فعال شد **و یک بار بازیابی تست شد**
+- [ ] بخش ۱۲: عبارت عبور بکاپ را جایی بیرون از سرور ذخیره کردم
+- [ ] بخش ۱۳: pm2-logrotate نصب شد و مانیتورینگ بیرونی روی `/api/health` ست شد

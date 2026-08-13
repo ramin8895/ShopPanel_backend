@@ -27,6 +27,9 @@ export class OtpService {
   private readonly TTL_MS = 2 * 60 * 1000;
   private readonly RESEND_MS = 60 * 1000;
   private readonly MAX_ATTEMPTS = 5;
+  /** سقف درخواست کد برای یک شماره در ۲۴ ساعت */
+  private readonly MAX_PER_DAY = 5;
+  private readonly DAY_MS = 24 * 60 * 60 * 1000;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -49,6 +52,19 @@ export class OtpService {
     if (recent) {
       throw new BadRequestException(
         'کد قبلی هنوز معتبر است؛ کمی صبر کنید و دوباره تلاش کنید.',
+      );
+    }
+
+    // سقف روزانه بر اساس شماره. محدودیت مبتنی بر IP (nginx/throttler) این را
+    // نمی‌دهد: مهاجم با چرخاندن IP همچنان می‌تواند یک شماره را بمباران کند،
+    // و هر ارسال پیامکِ پولی است.
+    const dayCount = await this.prisma.otpCode.count({
+      where: { phone, createdAt: { gt: new Date(Date.now() - this.DAY_MS) } },
+    });
+    if (dayCount >= this.MAX_PER_DAY) {
+      this.logger.warn(`سقف روزانه‌ی OTP برای ${phone} پر شد (${dayCount})`);
+      throw new BadRequestException(
+        'تعداد درخواست‌های امروز برای این شماره بیش از حد مجاز است؛ فردا دوباره تلاش کنید.',
       );
     }
 

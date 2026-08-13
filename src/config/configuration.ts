@@ -4,7 +4,7 @@ export default () => ({
   platformDomain: process.env.PLATFORM_DOMAIN || 'platform.com',
   jwt: {
     secret: process.env.JWT_SECRET,
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    expiresIn: process.env.JWT_EXPIRES_IN || '30d',
   },
   redis: {
     host: process.env.REDIS_HOST || 'localhost',

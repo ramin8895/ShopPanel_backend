@@ -156,6 +156,18 @@ export class AuthService {
     return this.buildAuthResponse(user);
   }
 
+  /**
+   * تمدید توکن: پنل هنگام ورود به داشبورد صدایش می‌زند تا اگر کاربر فعال است،
+   * اعتبار یک‌ماهه از نو شروع شود و هیچ‌وقت مجبور به ورود دوباره نشود.
+   */
+  async refresh(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new UnauthorizedException('کاربر یافت نشد');
+    }
+    return this.buildAuthResponse(user);
+  }
+
   private maskPhone(p: string): string {
     if (!p || p.length < 7) return p;
     return `${p.slice(0, 4)}***${p.slice(-4)}`;

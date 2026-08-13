@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ClsModule } from 'nestjs-cls';
 import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { Request } from 'express';
 
 import configuration from './config/configuration';
@@ -40,6 +41,7 @@ import { SocialModule } from './modules/social/social.module';
 import { HomeSectionsModule } from './modules/home-sections/home-sections.module';
 import { AssistantModule } from './modules/assistant/assistant.module';
 import { LumiereModule } from './modules/lumiere/lumiere.module';
+import { HealthModule } from './modules/health/health.module';
 
 @Module({
   imports: [
@@ -63,8 +65,16 @@ import { LumiereModule } from './modules/lumiere/lumiere.module';
         },
       },
     }),
+    // سقف سراسری نرخ درخواست. nginx حجم را می‌گیرد (deploy/nginx/conf.d/
+    // nexcart-limits.conf) و این‌جا سقف معنایی per-endpoint اعمال می‌شود.
+    // ⚠️ بدون `app.set('trust proxy', 1)` در main.ts، پشت nginx همه‌ی
+    //    درخواست‌ها 127.0.0.1 دیده می‌شوند و سقف بین همه‌ی کاربران مشترک می‌شود.
+    ThrottlerModule.forRoot([
+      { name: 'default', ttl: 60_000, limit: 120 },
+    ]),
     ScheduleModule.forRoot(),
     PrismaModule,
+    HealthModule,
     AuthModule,
     TenantsModule,
     ProductsModule,
@@ -100,6 +110,11 @@ import { LumiereModule } from './modules/lumiere/lumiere.module';
   providers: [
     // فیلتر سراسری خطا: همه‌ی استثناها را ثبت می‌کند (ErrorLog)
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    // ترتیب APP_GUARD ها = ترتیب اجرا. Throttler اول است تا سیل درخواست
+    // قبل از کار سنگین bcrypt/JWT رد شود. @Public فقط JwtAuthGuard را دور
+    // می‌زند، پس throttler روی مسیرهای عمومی هم اعمال می‌شود — دقیقاً همان
+    // چیزی که لازم است، چون هر endpoint قابل‌سوءاستفاده @Public است.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     // JWT به‌صورت سراسری روی همه endpointها (مگر @Public)
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
