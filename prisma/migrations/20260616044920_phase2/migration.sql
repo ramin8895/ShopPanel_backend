@@ -5,8 +5,10 @@
 
 */
 -- CreateEnum
-CREATE TYPE "IntegrationType" AS ENUM ('SEARCH_CONSOLE', 'TOROB', 'GOOGLE_ANALYTICS');
-
+DO $$ BEGIN
+  CREATE TYPE "IntegrationType" AS ENUM ('SEARCH_CONSOLE', 'TOROB', 'GOOGLE_ANALYTICS');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 -- CreateEnum
 CREATE TYPE "IntegrationStatus" AS ENUM ('CONNECTED', 'DISCONNECTED', 'ERROR');
 

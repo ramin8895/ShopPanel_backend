@@ -6,4 +6,11 @@
 --
 -- IF NOT EXISTS گذاشته شده تا اجرای دوباره‌ی مهاجرت (مثلاً روی سروری که قبلاً
 -- دستی اعمال شده) خطا ندهد.
+DO $$ BEGIN
+  CREATE TYPE "IntegrationType" AS ENUM ('SEARCH_CONSOLE', 'TOROB', 'GOOGLE_ANALYTICS', 'LUMIERE');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- روی سروری که تایپ از قبل وجود دارد، CREATE بالا بی‌صدا رد می‌شود؛
+-- این خط تضمین می‌کند مقدار جدید در آنجا هم اضافه شود.
 ALTER TYPE "IntegrationType" ADD VALUE IF NOT EXISTS 'LUMIERE';
