@@ -29,3 +29,4 @@ if certbot certificates 2>/dev/null | grep -q "Certificate Name: ${DOMAIN}$"; th
 fi
 
 echo "Deprovisioned ${DOMAIN}"
+
