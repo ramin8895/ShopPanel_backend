@@ -35,6 +35,18 @@ export class TenantOwnershipGuard implements CanActivate {
       throw new BadRequestException('Missing x-tenant-id header');
     }
 
+    // توکن جانشینی فقط به همان فروشگاهی که برایش صادر شده دسترسی دارد.
+    // بدون این بررسی، اگر فروشنده‌ای چند فروشگاه داشته باشد، ورود ادمین به
+    // یکی از آن‌ها عملاً دسترسی به همه‌شان را می‌داد.
+    if (
+      user?.impersonatedTenantId &&
+      tenantId !== user.impersonatedTenantId
+    ) {
+      throw new ForbiddenException(
+        'توکن جانشینی فقط برای همان فروشگاه معتبر است',
+      );
+    }
+
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { ownerId: true, status: true },

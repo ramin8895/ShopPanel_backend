@@ -68,10 +68,16 @@ export class TenantsService {
     return tenant;
   }
 
-  /** فروشگاه‌های کاربر: هم مالک و هم آن‌هایی که عضو (کارمند) است */
-  findByOwner(userId: string) {
+  /**
+   * فروشگاه‌های کاربر: هم مالک و هم آن‌هایی که عضو (کارمند) است.
+   *
+   * onlyTenantId: در حالت جانشینی پر می‌شود تا ادمین فقط همان فروشگاهی را
+   * ببیند که برایش لینک صادر شده، نه بقیه‌ی فروشگاه‌های همان فروشنده.
+   */
+  findByOwner(userId: string, onlyTenantId?: string) {
     return this.prisma.tenant.findMany({
       where: {
+        ...(onlyTenantId ? { id: onlyTenantId } : {}),
         OR: [{ ownerId: userId }, { members: { some: { userId } } }],
       },
       include: { subscription: { include: { plan: true } }, domains: true },

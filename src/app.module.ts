@@ -10,6 +10,7 @@ import configuration from './config/configuration';
 import { PrismaModule } from './prisma/prisma.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { ImpersonationGuard } from './common/guards/impersonation.guard';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 import { AuthModule } from './modules/auth/auth.module';
@@ -118,6 +119,8 @@ import { HealthModule } from './modules/health/health.module';
     // JWT به‌صورت سراسری روی همه endpointها (مگر @Public)
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    // آخرین گارد: مسیرهای @NoImpersonation() را در حالت جانشینی می‌بندد
+    { provide: APP_GUARD, useClass: ImpersonationGuard },
   ],
 })
 export class AppModule {}

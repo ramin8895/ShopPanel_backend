@@ -98,6 +98,12 @@ export class AdminController {
     return this.admin.setStatus(id, dto.status, user);
   }
 
+  /** لینک یک‌بارمصرف ورود به داشبورد این فروشگاه */
+  @Post('stores/:id/impersonate')
+  impersonate(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.admin.impersonate(id, user);
+  }
+
   @Post('stores/:id/subscription')
   grantSubscription(
     @Param('id') id: string,

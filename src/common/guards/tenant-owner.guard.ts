@@ -28,6 +28,13 @@ export class TenantOwnerGuard implements CanActivate {
     const tenantId = this.cls.get<string>('tenantId');
     if (!tenantId) throw new BadRequestException('Missing x-tenant-id header');
 
+    // توکن جانشینی فقط به همان فروشگاه محدود است
+    if (user?.impersonatedTenantId && tenantId !== user.impersonatedTenantId) {
+      throw new ForbiddenException(
+        'توکن جانشینی فقط برای همان فروشگاه معتبر است',
+      );
+    }
+
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: { ownerId: true },

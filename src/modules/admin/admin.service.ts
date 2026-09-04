@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { AuditService } from '../audit/audit.service';
+import { ImpersonationService } from '../auth/impersonation.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 
 type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'PENDING';
@@ -13,6 +15,8 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly subscriptions: SubscriptionsService,
     private readonly audit: AuditService,
+    private readonly impersonation: ImpersonationService,
+    private readonly config: ConfigService,
   ) {}
 
   private logAction(
@@ -244,6 +248,62 @@ export class AdminService {
       ...tenant,
       revenue: Number(revenueAgg._sum.totalAmount ?? 0),
       recentOrders,
+    };
+  }
+
+  // ───────────── جانشینی (ورود به پنل فروشنده) ─────────────
+
+  /**
+   * لینک یک‌بارمصرف برای ورود سوپرادمین به داشبورد این فروشگاه می‌سازد.
+   * خودِ توکن اینجا صادر نمی‌شود؛ فقط یک کد ۶۰ثانیه‌ای که داشبورد آن را با
+   * توکن نیم‌ساعته تعویض می‌کند.
+   */
+  async impersonate(tenantId: string, actor: AuthUser) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: {
+        id: true,
+        name: true,
+        subdomain: true,
+        owner: { select: { id: true, email: true, role: true } },
+      },
+    });
+    if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
+
+    // جانشینی حسابِ یک سوپرادمین دیگر یعنی ترفیع دسترسی، نه پشتیبانی
+    if (tenant.owner.role === 'SUPER_ADMIN') {
+      throw new BadRequestException('جانشینی حساب سوپرادمین مجاز نیست');
+    }
+
+    const code = this.impersonation.issueCode({
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      ownerId: tenant.owner.id,
+      ownerEmail: tenant.owner.email,
+      adminId: actor.userId,
+      adminEmail: actor.email,
+    });
+
+    await this.logAction(
+      actor,
+      'store.impersonate',
+      tenant.id,
+      { ownerEmail: tenant.owner.email, subdomain: tenant.subdomain },
+      tenant.id,
+    );
+
+    const base = (
+      this.config.get<string>('FRONTEND_URL') ?? 'https://dash.nexcart.ir'
+    ).replace(/\/+$/, '');
+
+    return {
+      url: `${base}/impersonate?c=${code}`,
+      expiresInSeconds: 60,
+      store: {
+        id: tenant.id,
+        name: tenant.name,
+        subdomain: tenant.subdomain,
+      },
     };
   }
 

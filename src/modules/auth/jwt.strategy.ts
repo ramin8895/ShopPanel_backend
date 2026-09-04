@@ -7,6 +7,12 @@ export interface JwtPayload {
   sub: string;
   email: string;
   role: 'SUPER_ADMIN' | 'OWNER';
+  /** شناسه‌ی سوپرادمینی که جانشین شده — فقط در توکن جانشینی وجود دارد */
+  imp?: string;
+  /** ایمیل همان سوپرادمین (برای نمایش در نوار هشدار و لاگ) */
+  impEmail?: string;
+  /** توکن جانشینی فقط برای همین فروشگاه معتبر است */
+  tid?: string;
 }
 
 @Injectable()
@@ -25,6 +31,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       userId: payload.sub,
       email: payload.email,
       role: payload.role,
+      // در توکن عادی undefined است؛ هرجا مقدار داشته باشد یعنی حالت جانشینی
+      impersonatedBy: payload.imp,
+      impersonatorEmail: payload.impEmail,
+      impersonatedTenantId: payload.tid,
     };
   }
 }

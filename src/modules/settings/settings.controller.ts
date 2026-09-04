@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { SettingsService } from './settings.service';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
+import { NoImpersonation } from '../../common/decorators/auth.decorators';
 import {
   CurrentUser,
   AuthUser,
@@ -90,6 +91,9 @@ export class SettingsController {
     return this.settingsService.getProfile(user.userId);
   }
 
+  // تغییر شماره‌ی موبایل یعنی گرفتن کنترل ورود با OTP و بازیابی رمز —
+  // یعنی تصاحب کامل حساب. در حالت جانشینی مسدود.
+  @NoImpersonation()
   @Patch('settings/profile')
   updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
     return this.settingsService.updateProfile(user.userId, dto);

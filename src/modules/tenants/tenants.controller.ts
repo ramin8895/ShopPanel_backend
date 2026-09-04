@@ -30,7 +30,11 @@ export class TenantsController {
 
   @Get('mine')
   mine(@CurrentUser() user: AuthUser) {
-    return this.tenantsService.findByOwner(user.userId);
+    // در حالت جانشینی فقط همان فروشگاهِ هدف برگردانده می‌شود
+    return this.tenantsService.findByOwner(
+      user.userId,
+      user.impersonatedTenantId,
+    );
   }
 
   @Get(':id')
