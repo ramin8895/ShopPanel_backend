@@ -53,6 +53,18 @@ SQL
 echo "==> پوشه‌ی ACME webroot"
 mkdir -p /var/www/certbot
 
+echo "==> نصب snippetهای Nginx"
+# بدون این‌ها، هر کانفیگی که include snippets/nexcart-security.conf دارد
+# (از جمله کانفیگ دامین‌های اختصاصی) باعث رد شدن nginx -t می‌شود.
+mkdir -p /etc/nginx/snippets
+cp "$(dirname "$0")/../nginx/snippets/"*.conf /etc/nginx/snippets/
+
+echo "==> نصب اسکریپت‌های دامین اختصاصی"
+cp "$(dirname "$0")/../provision-domain.sh"   /usr/local/bin/
+cp "$(dirname "$0")/../deprovision-domain.sh" /usr/local/bin/
+chown root:root /usr/local/bin/provision-domain.sh /usr/local/bin/deprovision-domain.sh
+chmod 750       /usr/local/bin/provision-domain.sh /usr/local/bin/deprovision-domain.sh
+
 echo "==> پوشه‌ی پروژه"
 mkdir -p /var/www/nexcart
 
