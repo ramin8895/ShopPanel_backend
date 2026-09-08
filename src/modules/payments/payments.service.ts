@@ -52,7 +52,8 @@ export class PaymentsService {
     if (!setting?.enabled) return null;
 
     const gateway = this.gatewayFor(setting);
-    const callbackUrl = `${this.apiBase()}/api/storefront/payment/verify?orderId=${order.id}`;
+const base = await this.storeBaseUrl(tenantId);
+const callbackUrl = `${base}/payment/verify?orderId=${order.id}`;
     const result = await gateway.request({
       orderId: order.id,
       amount: Number(order.totalAmount),
@@ -161,19 +162,29 @@ export class PaymentsService {
   }
 
   /** آدرس پایه‌ی فروشگاه برای بازگرداندن مشتری بعد از پرداخت */
-  async storeBaseUrl(tenantId: string): Promise<string> {
-    if (this.config.get<string>('nodeEnv') !== 'production') {
-      // در توسعه، استورفرانت روی localhost:3001 است
-      return 'http://localhost:3001';
-    }
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { id: tenantId },
-      select: { subdomain: true },
-    });
-    const domain = this.config.get<string>('platformDomain') || 'platform.com';
-    return `https://${tenant?.subdomain}.${domain}`;
+/** آدرس پایه‌ی فروشگاه: دامنه‌ی اختصاصیِ تأییدشده، وگرنه زیردامنه‌ی پلتفرم */
+async storeBaseUrl(tenantId: string): Promise<string> {
+  if (this.config.get<string>('nodeEnv') !== 'production') {
+    return 'http://localhost:3001';
   }
 
+  const custom = await this.prisma.domain.findFirst({
+    where: { tenantId, status: 'VERIFIED', sslStatus: 'ISSUED' },
+    orderBy: { createdAt: 'asc' },
+    select: { domain: true },
+  });
+  if (custom?.domain) return `https://${custom.domain}`;
+
+  const tenant = await this.prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { subdomain: true },
+  });
+  const domain = this.config.get<string>('platformDomain') || 'nexcart.ir';
+  return `https://${tenant?.subdomain}.${domain}`;
+}
+
+
+  
   /** HTML صفحه‌ی شبیه‌سازی پرداخت (حالت تست) */
   mockPageHtml(orderId: string): string {
     const base = this.apiBase();
