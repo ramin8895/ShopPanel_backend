@@ -72,7 +72,12 @@ const callbackUrl = `${base}/payment/verify?orderId=${order.id}`;
 
     return { paymentUrl: result.paymentUrl };
   }
-
+private async markFailed(orderId: string) {
+  return this.prisma.order.update({
+    where: { id: orderId },
+    data: { paymentStatus: 'FAILED', status: 'CANCELLED' },
+  });
+}
   /** تأیید پرداخت پس از بازگشت از درگاه. سفارش را به‌روز می‌کند. */
   async verifyOrder(orderId: string, authority?: string, status?: string) {
     const order = await this.prisma.order.findUnique({
@@ -89,17 +94,18 @@ const callbackUrl = `${base}/payment/verify?orderId=${order.id}`;
       return { ok: false, order };
     }
 
-    const setting = await this.getSetting(order.tenantId);
-    if (!setting) return { ok: false, order };
+const setting = await this.getSetting(order.tenantId);
+if (!setting) return { ok: false, order: await this.markFailed(orderId) };
 
-    const gateway = this.gatewayFor(setting);
+const gateway = this.gatewayFor(setting);
     const verify = await gateway.verify({
       authority: authority || order.paymentAuthority || '',
       amount: Number(order.totalAmount),
     });
 
-    if (!verify.success) return { ok: false, order };
-
+if (!verify.success) {
+  return { ok: false, order: await this.markFailed(orderId) };
+}
     // پرداخت موفق: سفارش را به‌روز کن و در صورت نیاز موجودی را کسر کن
     // (برای سفارش‌های آنلاین موجودی هنگام ثبت کسر نشده است)
     const updated = await this.prisma.$transaction(async (tx) => {
