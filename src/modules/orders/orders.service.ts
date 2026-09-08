@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SmsService } from '../sms/sms.service';
+import { Cron, CronExpression } from '@nestjs/schedule';
 
 const STATUS_FA: Record<string, string> = {
   PENDING: 'در انتظار بررسی',
@@ -12,6 +13,8 @@ const STATUS_FA: Record<string, string> = {
 
 @Injectable()
 export class OrdersService {
+  private readonly logger = new Logger(OrdersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sms: SmsService,
@@ -19,7 +22,13 @@ export class OrdersService {
 
   findAll(status?: string) {
     return this.prisma.scoped.order.findMany({
-      where: status ? { status: status as any } : {},
+      where: {
+        // سفارش‌هایی که به درگاه رفته‌اند و پرداختشان شکست خورده،
+        // برای فروشنده نمایش داده نمی‌شوند. سفارش پرداخت‌در‌محل
+        // (paymentGateway = null) دست‌نخورده می‌ماند.
+        NOT: { paymentStatus: 'FAILED', paymentGateway: { not: null } },
+        ...(status ? { status: status as any } : {}),
+      },
       include: {
         customer: true,
         items: { include: { product: { select: { title: true } } } },
@@ -90,5 +99,29 @@ export class OrdersService {
   // سازگاری با مسیر قدیمی
   updateStatus(id: string, status: string) {
     return this.update(id, { status });
+  }
+
+  /**
+   * سفارش‌هایی که به درگاه رفته‌اند ولی مشتری هرگز برنگشته (تب را بسته).
+   * بدون این، تا ابد PENDING می‌مانند.
+   *
+   * عمداً از prisma خام استفاده می‌شود نه scoped — cron خارج از
+   * context درخواست اجرا می‌شود و tenant ندارد.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async expireAbandonedOrders() {
+    const cutoff = new Date(Date.now() - 30 * 60 * 1000);
+    const res = await this.prisma.order.updateMany({
+      where: {
+        paymentStatus: 'PENDING',
+        paymentGateway: { not: null },
+        stockApplied: false,
+        createdAt: { lt: cutoff },
+      },
+      data: { paymentStatus: 'FAILED', status: 'CANCELLED' },
+    });
+    if (res.count) {
+      this.logger.log(`${res.count} سفارش رهاشده بسته شد`);
+    }
   }
 }
