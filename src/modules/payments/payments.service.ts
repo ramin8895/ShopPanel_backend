@@ -90,8 +90,9 @@ private async markFailed(orderId: string) {
     if (order.paymentStatus === 'SUCCESS') return { ok: true, order };
 
     // کاربر پرداخت را لغو کرد یا ناموفق بود
+      // کاربر پرداخت را لغو کرد یا ناموفق بود
     if (status && status.toUpperCase() !== 'OK') {
-      return { ok: false, order };
+      return { ok: false, order: await this.markFailed(orderId) };
     }
 
 const setting = await this.getSetting(order.tenantId);
