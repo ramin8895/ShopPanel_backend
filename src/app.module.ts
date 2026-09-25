@@ -44,7 +44,6 @@ import { AssistantModule } from './modules/assistant/assistant.module';
 import { LumiereModule } from './modules/lumiere/lumiere.module';
 import { HealthModule } from './modules/health/health.module';
 import { SupportChatModule } from './modules/support-chat/support-chat.module';
-import { AdminModule } from './modules/admin/admin.module';
 import { AdminSmsModule } from './modules/admin-sms/admin-sms.module';   // ← این
 @Module({
   imports: [
