@@ -148,6 +148,7 @@ model Tenant {
   socialPosts    SocialPost[]
   socialSnippets SocialSnippet[]
   homeSections   HomeSection[]
+  chatConversations ChatConversation[]
 
   @@index([ownerId])
 }
@@ -416,6 +417,7 @@ model Customer {
   reviews             Review[]
   loyaltyTransactions LoyaltyTransaction[]
   wishlist            Wishlist[]
+  chatConversations   ChatConversation[]
 
   @@unique([tenantId, phone])
   @@index([tenantId])
@@ -548,6 +550,8 @@ model StoreSettings {
   loyaltyEnabled  Boolean  @default(false) // باشگاه مشتریان فعال است؟
   loyaltyPercent  Int      @default(0) // درصد مبلغ سفارش که به امتیاز تبدیل می‌شود
   taxPercent      Int      @default(0) // درصد مالیات بر ارزش افزوده روی جمع کالاها
+  chatEnabled     Boolean  @default(false) // چت پشتیبانی زنده روی استورفرانت نمایش داده شود؟
+  chatGreeting    String? // پیام خوشامد چت (خالی = متن پیش‌فرض)
   updatedAt       DateTime @updatedAt
 }
 
@@ -876,4 +880,129 @@ enum SupportTicketStatus {
   OPEN
   IN_PROGRESS
   RESOLVED
+}
+
+// ====================================
+// SMS BROADCAST (پیامک ادمین به فروشنده‌ها — تکی/گروهی)
+// ====================================
+
+// یک ارسال از پنل سوپرادمین. هر گیرنده یک ردیف SmsRecipient دارد تا بعداً
+// بشود دید کدام شماره رسید و کدام نرسید — بدون این، ارسال گروهی یعنی
+// «فرستادیم و امیدواریم رسیده باشد».
+model SmsBroadcast {
+  id         String             @id @default(uuid())
+  text       String // متن خام با متغیرها ({store} / {name})
+  audience   String             @default("SELECTED") // ALL | ACTIVE | SUSPENDED | PENDING | SUBSCRIBED | EXPIRED | SELECTED | MANUAL
+  status     SmsBroadcastStatus @default(QUEUED)
+  total      Int                @default(0)
+  sent       Int                @default(0)
+  failed     Int                @default(0)
+  parts      Int                @default(1) // تعداد بخش هر پیامک (برآورد هزینه)
+  provider   String? // سرویس‌دهنده‌ی فعال هنگام ارسال (log/smsir/...)
+  actorId    String?
+  actorEmail String?
+  error      String? // خطای سراسری (اگر کل ارسال شکست خورد)
+  createdAt  DateTime           @default(now())
+  finishedAt DateTime?
+
+  recipients SmsRecipient[]
+
+  @@index([createdAt])
+  @@index([status])
+}
+
+// وضعیت تک‌تک گیرنده‌ها. اسنپ‌شات نام فروشگاه/فروشنده را نگه می‌داریم تا
+// حذف بعدیِ فروشگاه، تاریخچه‌ی ارسال را بی‌معنا نکند.
+model SmsRecipient {
+  id          String             @id @default(uuid())
+  broadcastId String
+  broadcast   SmsBroadcast       @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+  phone       String
+  tenantId    String?
+  storeName   String?
+  ownerName   String?
+  status      SmsRecipientStatus @default(PENDING)
+  error       String?
+  sentAt      DateTime?
+
+  @@index([broadcastId])
+  @@index([status])
+}
+
+enum SmsBroadcastStatus {
+  QUEUED
+  SENDING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+enum SmsRecipientStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED // لغو شد یا سقف روزانه پر بود
+}
+
+// ====================================
+// SUPPORT CHAT (چت پشتیبانی زنده‌ی فروشگاه ↔ مشتری)
+// ====================================
+
+// هر گفتگو یک «تیکت زنده» بین فروشگاه و یک مشتری/مهمان است.
+// مهمان با یک توکن تصادفی شناخته می‌شود که فقط هش آن این‌جا ذخیره می‌شود؛
+// اگر مشتری وارد حساب شده باشد، customerId هم پر است و دسترسی فقط با
+// توکن حساب همان مشتری ممکن است (نه با توکن مرورگر).
+model ChatConversation {
+  id                 String      @id @default(uuid())
+  tenantId           String
+  tenant             Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId         String?
+  customer           Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  visitorKeyHash     String      @unique // sha256 توکن مرورگرِ مهمان
+  guestName          String?
+  guestPhone         String?
+  status             ChatStatus  @default(OPEN)
+  pagePath           String? // صفحه‌ای که گفتگو از آن شروع شد (زمینه برای فروشنده)
+  lastMessageAt      DateTime    @default(now())
+  lastMessagePreview String?
+  lastMessageSender  ChatSender?
+  unreadBySeller     Int         @default(0)
+  unreadByCustomer   Int         @default(0)
+  sellerLastReadAt   DateTime?
+  customerLastReadAt DateTime?
+  closedAt           DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  messages ChatMessage[]
+
+  @@index([tenantId, lastMessageAt])
+  @@index([tenantId, unreadBySeller])
+  @@index([tenantId, customerId])
+}
+
+model ChatMessage {
+  id             String           @id @default(uuid())
+  tenantId       String // تکرار عمدی برای فیلتر مستقیم بدون join
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         ChatSender
+  senderUserId   String? // فروشنده/کارمندی که پاسخ داده (فقط سمت پنل نمایش داده می‌شود)
+  senderName     String? // snapshot نام پاسخ‌دهنده
+  body           String
+  createdAt      DateTime         @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([tenantId])
+}
+
+enum ChatStatus {
+  OPEN
+  CLOSED
+}
+
+enum ChatSender {
+  CUSTOMER
+  SELLER
+  SYSTEM
 }

@@ -43,6 +43,7 @@ import { HomeSectionsModule } from './modules/home-sections/home-sections.module
 import { AssistantModule } from './modules/assistant/assistant.module';
 import { LumiereModule } from './modules/lumiere/lumiere.module';
 import { HealthModule } from './modules/health/health.module';
+import { SupportChatModule } from './modules/support-chat/support-chat.module';
 
 @Module({
   imports: [
@@ -106,6 +107,8 @@ import { HealthModule } from './modules/health/health.module';
     AssistantModule,
     // یکپارچه‌سازی با لومیر (موتور جست‌وجوی هوشمند کالا)
     LumiereModule,
+    // چت پشتیبانی زنده‌ی فروشگاه ↔ مشتری
+    SupportChatModule,
     // ماژول‌های بعدی: PlansModule, UsersModule (admin)
   ],
   providers: [

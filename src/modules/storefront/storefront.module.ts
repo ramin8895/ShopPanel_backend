@@ -25,5 +25,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
   ],
   controllers: [StorefrontController],
   providers: [StorefrontService, CustomerAuthService, PaymentsService],
+  // چت پشتیبانی برای تشخیص فروشگاه از host و توکن مشتری از همین‌ها استفاده می‌کند
+  exports: [StorefrontService, CustomerAuthService],
 })
 export class StorefrontModule {}
