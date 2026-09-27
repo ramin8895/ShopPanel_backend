@@ -1,0 +1,63 @@
+// ⬇️ این بلوک را به انتهای prisma/schema.prisma اضافه کن
+
+// ====================================
+// SMS BROADCAST (پیامک ادمین به فروشنده‌ها — تکی/گروهی)
+// ====================================
+
+// یک ارسال از پنل سوپرادمین. هر گیرنده یک ردیف SmsRecipient دارد تا بعداً
+// بشود دید کدام شماره رسید و کدام نرسید — بدون این، ارسال گروهی یعنی
+// «فرستادیم و امیدواریم رسیده باشد».
+model SmsBroadcast {
+  id         String             @id @default(uuid())
+  text       String // متن خام با متغیرها ({store} / {name})
+  audience   String             @default("SELECTED") // ALL | ACTIVE | SUSPENDED | PENDING | SUBSCRIBED | EXPIRED | SELECTED | MANUAL
+  status     SmsBroadcastStatus @default(QUEUED)
+  total      Int                @default(0)
+  sent       Int                @default(0)
+  failed     Int                @default(0)
+  parts      Int                @default(1) // تعداد بخش هر پیامک (برآورد هزینه)
+  provider   String? // سرویس‌دهنده‌ی فعال هنگام ارسال (log/smsir/...)
+  actorId    String?
+  actorEmail String?
+  error      String? // خطای سراسری (اگر کل ارسال شکست خورد)
+  createdAt  DateTime           @default(now())
+  finishedAt DateTime?
+
+  recipients SmsRecipient[]
+
+  @@index([createdAt])
+  @@index([status])
+}
+
+// وضعیت تک‌تک گیرنده‌ها. اسنپ‌شات نام فروشگاه/فروشنده را نگه می‌داریم تا
+// حذف بعدیِ فروشگاه، تاریخچه‌ی ارسال را بی‌معنا نکند.
+model SmsRecipient {
+  id          String             @id @default(uuid())
+  broadcastId String
+  broadcast   SmsBroadcast       @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+  phone       String
+  tenantId    String?
+  storeName   String?
+  ownerName   String?
+  status      SmsRecipientStatus @default(PENDING)
+  error       String?
+  sentAt      DateTime?
+
+  @@index([broadcastId])
+  @@index([status])
+}
+
+enum SmsBroadcastStatus {
+  QUEUED
+  SENDING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+enum SmsRecipientStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED // لغو شد یا سقف روزانه پر بود
+}
