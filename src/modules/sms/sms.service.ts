@@ -34,10 +34,18 @@ export class SmsService {
   private counterDate = '';
   private limitWarned = false;
 
+  /** نام سرویس‌دهنده‌ی فعال و شماره‌ی خط — فقط برای نمایش در پنل ادمین */
+  private readonly providerKind: string;
+  private readonly senderLine?: string;
+
   constructor(private readonly config: ConfigService) {
     const kind = (config.get<string>('SMS_PROVIDER') || 'log').toLowerCase();
     const apiKey = config.get<string>('SMS_API_KEY');
     const sender = config.get<string>('SMS_SENDER');
+    // اگر kind واقعی باشد ولی کلید API نباشد، عملاً روی LogSmsProvider
+    // می‌افتیم — پس گزارشِ پنل هم باید 'log' بگوید، نه 'smsir'.
+    this.providerKind = kind === 'log' || apiKey ? kind : 'log';
+    this.senderLine = sender;
 
     if (kind === 'ippanel' && apiKey) {
       // SMS_IPPANEL_URL اختیاری: برای عبور از بلاک CDN ایرانی روی سرور خارجی،
@@ -98,6 +106,44 @@ export class SmsService {
     } catch (e) {
       this.logger.warn(`SMS to ${to} failed: ${(e as Error).message}`);
     }
+  }
+
+  /**
+   * مثل send()، اما نتیجه را برمی‌گرداند به‌جای بلعیدنِ خطا.
+   * ارسال گروهی باید بداند کدام شماره نرسید تا در تاریخچه ثبتش کند؛
+   * fire-and-forget آن‌جا یعنی هیچ‌وقت نمی‌فهمیم چه شد.
+   */
+  async sendResult(
+    to: string,
+    text: string,
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.allowSend()) {
+      return { ok: false, error: 'سقف روزانه‌ی پیامک پر شده است' };
+    }
+    try {
+      await this.provider.send(to, text);
+      return { ok: true };
+    } catch (e) {
+      const error = (e as Error).message;
+      this.logger.warn(`SMS to ${to} failed: ${error}`);
+      return { ok: false, error };
+    }
+  }
+
+  /** وضعیت سرویس پیامک برای نمایش در پنل ادمین (بدون افشای کلید API). */
+  info() {
+    const today = new Date().toISOString().slice(0, 10);
+    const sentToday = today === this.counterDate ? this.sentToday : 0;
+    return {
+      provider: this.providerKind,
+      /** حالت log یعنی هیچ پیامکی واقعاً ارسال نمی‌شود، فقط در لاگ می‌افتد */
+      live: this.providerKind !== 'log',
+      sender: this.senderLine ?? null,
+      dailyLimit: this.dailyLimit,
+      sentToday,
+      remaining:
+        this.dailyLimit > 0 ? Math.max(0, this.dailyLimit - sentToday) : null,
+    };
   }
 
   /** ارسال با الگو؛ اگر provider الگو نداشته باشد، هیچ کاری نمی‌کند و false برمی‌گرداند. */
