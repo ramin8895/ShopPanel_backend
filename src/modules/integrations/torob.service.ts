@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClsService } from 'nestjs-cls';
+import { resolveStoreBaseUrl } from '../../common/utils/store-url';
 
 @Injectable()
 export class TorobService {
@@ -12,13 +13,27 @@ export class TorobService {
   ) {}
 
   /**
-   * فعال‌سازی ترب = ساخت/فعال‌کردن رکورد و برگرداندن آدرس فید.
-   * فروشنده این URL را در پنل ترب (بخش ادغام) ثبت می‌کند.
+   * آدرس‌هایی که فروشنده به پشتیبانی ترب می‌دهد:
+   *  - apiUrl: Torob API v3 روی دامنه‌ی خود فروشگاه (مسیر اصلی و توصیه‌شده)
+   *  - sitemapUrl: برای خزنده‌ی ترب (مسیر جایگزین، همراه متاتگ‌های صفحه‌ی محصول)
+   *  - feedUrl: فید XML قدیمی (سازگاری)
+   */
+  async urls(tenantId: string) {
+    const apiBase = this.config.get<string>('PUBLIC_BASE_URL') ?? '';
+    const store = await resolveStoreBaseUrl(this.prisma, this.config, tenantId);
+    return {
+      apiUrl: `${store}/torob_api/v3/products`,
+      sitemapUrl: `${store}/sitemap.xml`,
+      feedUrl: `${apiBase}/api/feed/torob/${tenantId}.xml`,
+    };
+  }
+
+  /**
+   * فعال‌سازی ترب = ساخت/فعال‌کردن رکورد و برگرداندن آدرس‌ها.
    */
   async enable() {
     const tenantId = this.cls.get<string>('tenantId');
-    const baseUrl = this.config.get<string>('PUBLIC_BASE_URL') ?? '';
-    const feedUrl = `${baseUrl}/api/feed/torob/${tenantId}.xml`;
+    const urls = await this.urls(tenantId);
 
     await this.prisma.integration.upsert({
       where: { tenantId_type: { tenantId, type: 'TOROB' } },
@@ -27,16 +42,16 @@ export class TorobService {
         type: 'TOROB',
         status: 'CONNECTED',
         connectedAt: new Date(),
-        config: { feedUrl },
+        config: urls,
       },
       update: {
         status: 'CONNECTED',
         connectedAt: new Date(),
-        config: { feedUrl },
+        config: urls,
       },
     });
 
-    return { feedUrl };
+    return urls;
   }
 
   async disable() {

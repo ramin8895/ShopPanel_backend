@@ -34,6 +34,9 @@ export class IntegrationsController {
       where: { tenantId },
       select: { type: true, status: true, connectedAt: true, config: true },
     });
+    // آدرس‌های ترب همیشه تازه محاسبه شوند (دامنه‌ی اختصاصی ممکن است بعداً اضافه شده باشد)
+    const torob = items.find((i) => i.type === 'TOROB');
+    if (torob) torob.config = await this.torob.urls(tenantId);
     return items;
   }
 

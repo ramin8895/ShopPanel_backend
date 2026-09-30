@@ -10,12 +10,14 @@ import {
   Query,
   Res,
   BadRequestException,
+  HttpCode,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { StorefrontService } from './storefront.service';
 import { CustomerAuthService } from './customer-auth.service';
 import { PaymentsService } from '../payments/payments.service';
+import { TorobPayService } from '../payments/torobpay/torobpay.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { CreateQuestionDto } from './dto/create-question.dto';
@@ -48,6 +50,7 @@ export class StorefrontController {
     private readonly storefront: StorefrontService,
     private readonly customerAuth: CustomerAuthService,
     private readonly payments: PaymentsService,
+    private readonly torobpay: TorobPayService,
   ) {}
 
   private async tenantFromHost(host?: string): Promise<string> {
@@ -413,7 +416,12 @@ export class StorefrontController {
     }
     const order = await this.storefront.createOrder(tenantId, dto, customerId);
     // اگر فروشگاه پرداخت آنلاین فعال دارد، لینک پرداخت هم برمی‌گردد
-    const pay = await this.payments.createForOrder(tenantId, order, dto.phone);
+    const pay = await this.payments.createForOrder(
+      tenantId,
+      order,
+      dto.phone,
+      dto.gateway,
+    );
     return { ...order, paymentUrl: pay?.paymentUrl ?? null };
   }
 
@@ -423,6 +431,63 @@ export class StorefrontController {
   @Get('payment/mock')
   paymentMock(@Query('orderId') orderId: string, @Res() res: Response) {
     res.type('html').send(this.payments.mockPageHtml(orderId));
+  }
+
+  /**
+   * ترب‌پی: آیا گزینه‌ی خرید اقساطی برای این مبلغ (تومان) نمایش داده شود؟
+   * طبق مستندات باید هر بار قبل از نمایش درگاه در صفحه‌ی پرداخت صدا زده شود.
+   */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Get('payment/torobpay/eligible')
+  async torobpayEligible(
+    @Headers('x-store-host') host: string,
+    @Query('amount') amount: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.torobpay.eligible(tenantId, Number(amount));
+  }
+
+  /**
+   * بازگشت از ترب‌پی — ترب‌پی مرورگر مشتری را با POST فرم
+   * (transactionId, state, amount) به این آدرس می‌فرستد.
+   * بعد از verify/settle مشتری به صفحه‌ی نتیجه‌ی فروشگاه هدایت می‌شود (303).
+   */
+  @Post('payment/torobpay/return')
+  @HttpCode(303)
+  async torobpayReturn(
+    @Query('orderId') orderId: string,
+    @Body() body: { transactionId?: string; state?: string; amount?: string },
+    @Res() res: Response,
+  ) {
+    const id = orderId || body?.transactionId || '';
+    const result = await this.torobpay.handleReturn(id, body ?? {});
+    const base = await this.payments.storeBaseUrl(result.order.tenantId);
+    const params = new URLSearchParams({
+      order: String(result.order.orderNumber),
+      // pending = نتیجه هنوز نامعلوم (cron تا چند دقیقه‌ی دیگر قطعی می‌کند)
+      status: result.ok ? 'ok' : result.reason === 'pending' ? 'pending' : 'failed',
+      gateway: 'torobpay',
+    });
+    if (result.reason === 'out_of_stock') params.set('reason', result.reason);
+    if (result.order.paymentRefId) params.set('ref', result.order.paymentRefId);
+    // شناسه‌ی سفارش (uuid غیرقابل‌حدس) تا صفحه‌ی نتیجه در حالت pending وضعیت را بپرسد
+    if (!result.ok) params.set('oid', result.order.id);
+    res.redirect(303, `${base}/payment/result?${params.toString()}`);
+  }
+
+  /**
+   * وضعیت پرداخت یک سفارش برای صفحه‌ی نتیجه (حالت «در حال بررسی» ترب‌پی).
+   * با uuid سفارش کار می‌کند که فقط در redirect همان مشتری آمده؛ اطلاعات
+   * شخصی برنمی‌گرداند.
+   */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Get('payment/order-status')
+  async paymentOrderStatus(
+    @Headers('x-store-host') host: string,
+    @Query('id') id: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.paymentStatus(tenantId, id);
   }
 
   /** بازگشت از درگاه: تأیید پرداخت و هدایت مشتری به صفحه‌ی نتیجه */

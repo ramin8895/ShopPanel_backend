@@ -8,6 +8,8 @@ import {
   ValidateNested,
   ArrayMinSize,
   Matches,
+  IsIn,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -54,6 +56,30 @@ export class CreateStorefrontOrderDto {
   @IsOptional()
   @IsString()
   couponCode?: string;
+
+  /**
+   * درگاه انتخابی مشتری. خالی = رفتار قبلی (زرین‌پال اگر فعال باشد، وگرنه در محل).
+   * TOROBPAY نیاز به province/city/postalCode دارد.
+   */
+  @IsOptional()
+  @IsIn(['ZARINPAL', 'TOROBPAY'])
+  gateway?: 'ZARINPAL' | 'TOROBPAY';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  province?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  city?: string;
+
+  /** کدپستی ۱۰ رقمی (ارقام فارسی سمت سرور به انگلیسی تبدیل می‌شوند) */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  postalCode?: string;
 
   @IsArray()
   @ArrayMinSize(1)

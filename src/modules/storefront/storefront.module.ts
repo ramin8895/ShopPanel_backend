@@ -4,7 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { StorefrontService } from './storefront.service';
 import { StorefrontController } from './storefront.controller';
 import { CustomerAuthService } from './customer-auth.service';
-import { PaymentsService } from '../payments/payments.service';
+import { PaymentsModule } from '../payments/payments.module';
 import { LoyaltyModule } from '../loyalty/loyalty.module';
 import { CouponsModule } from '../coupons/coupons.module';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -14,6 +14,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     LoyaltyModule,
     CouponsModule,
     NotificationsModule,
+    PaymentsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -24,7 +25,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     }),
   ],
   controllers: [StorefrontController],
-  providers: [StorefrontService, CustomerAuthService, PaymentsService],
+  providers: [StorefrontService, CustomerAuthService],
   // چت پشتیبانی برای تشخیص فروشگاه از host و توکن مشتری از همین‌ها استفاده می‌کند
   exports: [StorefrontService, CustomerAuthService],
 })

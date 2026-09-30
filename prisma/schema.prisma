@@ -110,6 +110,7 @@ enum PaymentStatus {
   PENDING
   SUCCESS
   FAILED
+  REFUNDED // وجه به مشتری برگشت داده شد (لغو سفارش پرداخت‌شده از سمت فروشنده)
 }
 
 // ====================================
@@ -139,6 +140,7 @@ model Tenant {
   integrations Integration[]
   visits       StorefrontVisit[]
   paymentSetting PaymentSetting?
+  paymentProviders PaymentProvider[]
   reviews      Review[]
   slides       Slide[]
   pages        Page[]
@@ -484,6 +486,10 @@ model Order {
   paymentGateway  String? // درگاهی که برای این سفارش استفاده شد
   paymentAuthority String? // شناسه‌ی تراکنش درگاه (authority زرین‌پال)
   paymentRefId    String? // کد رهگیری پس از پرداخت موفق
+  // وضعیت ریز درگاه (برای درگاه‌های چندمرحله‌ای مثل ترب‌پی):
+  // TOKEN_ISSUED → VERIFIED (W_FOR_SETTLE) → SETTLED | REVERTED | CANCELED
+  paymentState    String?
+  paymentSettledAt DateTime?
   trackingCode    String? // کد رهگیری پست/مرسوله
   stockApplied    Boolean       @default(false) // آیا موجودی برای این سفارش کسر شده؟
   pointsUsed      Int           @default(0) // امتیاز خرج‌شده در این سفارش (تخفیف)
@@ -501,6 +507,7 @@ model Order {
   @@index([tenantId])
   @@index([customerId])
   @@index([paymentAuthority])
+  @@index([paymentGateway, paymentStatus])
 }
 
 enum OrderStatus {
@@ -552,6 +559,9 @@ model StoreSettings {
   taxPercent      Int      @default(0) // درصد مالیات بر ارزش افزوده روی جمع کالاها
   chatEnabled     Boolean  @default(false) // چت پشتیبانی زنده روی استورفرانت نمایش داده شود؟
   chatGreeting    String? // پیام خوشامد چت (خالی = متن پیش‌فرض)
+  // اعلان پیامکی سفارش جدید به فروشنده — شماره‌ها را خود فروشنده تعیین می‌کند (حداکثر ۳)
+  orderSmsEnabled Boolean  @default(false)
+  orderSmsPhones  String[] @default([])
   updatedAt       DateTime @updatedAt
 }
 
@@ -667,6 +677,25 @@ model StorefrontVisit {
 // ====================================
 // INTEGRATIONS (Search Console, Torob, ...)
 // ====================================
+
+// درگاه‌های اعتباری/اقساطی هر فروشگاه (ترب‌پی، و بعداً اسنپ‌پی).
+// زرین‌پال همچنان در PaymentSetting است. credentials به‌صورت AES-256-GCM
+// رمز شده (common/utils/secret-box.ts) و هرگز به فرانت برنمی‌گردد.
+model PaymentProvider {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  provider    String // TOROBPAY | SNAPPPAY
+  enabled     Boolean  @default(false)
+  credentials String? // JSON رمزشده: {clientId, clientSecret, username, password}
+  lastError   String? // آخرین خطای اتصال (برای نمایش در پنل)
+  verifiedAt  DateTime? // آخرین باری که دریافت توکن موفق بود
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, provider])
+  @@index([tenantId])
+}
 
 model Integration {
   id          String            @id @default(uuid())

@@ -2,6 +2,13 @@ import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SmsService } from '../sms/sms.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { ConfigService } from '@nestjs/config';
+import { TorobPayService, TOROBPAY } from '../payments/torobpay/torobpay.service';
+import { applyStock } from '../../common/utils/stock';
+import {
+  absoluteAssetUrl,
+  resolveStoreBaseUrl,
+} from '../../common/utils/store-url';
 
 const STATUS_FA: Record<string, string> = {
   PENDING: 'در انتظار بررسی',
@@ -18,6 +25,8 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sms: SmsService,
+    private readonly config: ConfigService,
+    private readonly torobpay: TorobPayService,
   ) {}
 
   findAll(status?: string) {
@@ -31,26 +40,161 @@ export class OrdersService {
       },
       include: {
         customer: true,
-        items: { include: { product: { select: { title: true } } } },
+        items: {
+          include: {
+            product: {
+              select: {
+                title: true,
+                images: {
+                  orderBy: { sortOrder: 'asc' },
+                  take: 1,
+                  select: { url: true },
+                },
+              },
+            },
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  async findOne(id: string) {
+  /** سفارش خام (برای به‌روزرسانی‌ها) */
+  private async findRaw(id: string) {
     const order = await this.prisma.scoped.order.findFirst({
       where: { id },
-      include: {
-        customer: true,
-        items: { include: { product: true } },
-      },
+      include: { customer: true, items: true },
     });
     if (!order) throw new NotFoundException('سفارش پیدا نشد');
     return order;
   }
 
+  /**
+   * جزئیات کامل سفارش برای پنل فروشنده: هر قلم با عکس، SKU، تنوع
+   * (نام + گزینه‌ها + عکس)، لینک صفحه‌ی محصول در فروشگاه، به‌علاوه‌ی
+   * ریز مبلغ و سابقه‌ی خرید مشتری.
+   *
+   * OrderItem.variantId رابطه‌ی FK ندارد (snapshot است)، پس تنوع‌ها جدا
+   * خوانده می‌شوند؛ اگر تنوع بعداً حذف شده باشد، variantName ذخیره‌شده می‌ماند.
+   */
+  async findOne(id: string) {
+    const order = await this.prisma.scoped.order.findFirst({
+      where: { id },
+      include: {
+        customer: {
+          select: { id: true, fullName: true, phone: true, email: true },
+        },
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                title: true,
+                slug: true,
+                sku: true,
+                price: true,
+                status: true,
+                deletedAt: true,
+                category: { select: { name: true } },
+                brand: { select: { name: true } },
+                images: {
+                  orderBy: { sortOrder: 'asc' },
+                  take: 1,
+                  select: { url: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!order) throw new NotFoundException('سفارش پیدا نشد');
+
+    const variantIds = order.items
+      .map((i) => i.variantId)
+      .filter((v): v is string => !!v);
+
+    const [variants, storeBase, customerOrders] = await Promise.all([
+      // لیست خالی → Prisma کوئری بی‌خطر با نتیجه‌ی خالی می‌زند
+      this.prisma.productVariant.findMany({
+        where: { id: { in: variantIds } },
+        select: {
+          id: true,
+          name: true,
+          options: true,
+          sku: true,
+          imageUrl: true,
+        },
+      }),
+      resolveStoreBaseUrl(this.prisma, this.config, order.tenantId),
+      // سفارش‌های قطعیِ دیگرِ همین مشتری (بدون پرداخت‌های ناموفق درگاه)
+      this.prisma.scoped.order.aggregate({
+        where: {
+          customerId: order.customerId,
+          id: { not: order.id },
+          NOT: { paymentStatus: 'FAILED', paymentGateway: { not: null } },
+        },
+        _count: true,
+        _sum: { totalAmount: true },
+      }),
+    ]);
+
+    const items = order.items.map((it) => {
+      const v = variants.find((x) => x.id === it.variantId);
+      const p = it.product;
+      const image = absoluteAssetUrl(
+        this.config,
+        v?.imageUrl || p?.images?.[0]?.url,
+      );
+      const available = !!p && !p.deletedAt && p.status === 'ACTIVE';
+      return {
+        id: it.id,
+        productId: it.productId,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        lineTotal: Number(it.unitPrice) * it.quantity,
+        title: p?.title ?? '—',
+        sku: v?.sku || p?.sku || null,
+        category: p?.category?.name ?? null,
+        brand: p?.brand?.name ?? null,
+        image,
+        variant: it.variantId
+          ? {
+              id: it.variantId,
+              name: v?.name ?? it.variantName,
+              options: (v?.options as Record<string, string> | null) ?? null,
+              removed: !v,
+            }
+          : null,
+        productUrl: available && p?.slug ? `${storeBase}/product/${p.slug}` : null,
+        productRemoved: !available,
+      };
+    });
+
+    const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
+
+    return {
+      ...order,
+      items,
+      summary: {
+        subtotal,
+        discountAmount: Number(order.discountAmount),
+        couponCode: order.couponCode,
+        pointsUsed: order.pointsUsed,
+        taxAmount: Number(order.taxAmount),
+        shippingCost: Number(order.shippingCost),
+        shippingMethodName: order.shippingMethodName,
+        totalAmount: Number(order.totalAmount),
+      },
+      customerStats: {
+        previousOrders: customerOrders._count,
+        previousSpent: Number(customerOrders._sum.totalAmount ?? 0),
+      },
+    };
+  }
+
   async update(id: string, dto: { status?: string; trackingCode?: string }) {
-    const order = await this.findOne(id);
+    const order = await this.findRaw(id);
 
     const data: { status?: any; trackingCode?: string } = {};
     if (dto.trackingCode !== undefined) data.trackingCode = dto.trackingCode;
@@ -59,19 +203,28 @@ export class OrdersService {
     const cancelling =
       dto.status === 'CANCELLED' && order.status !== 'CANCELLED';
 
+    // سفارش ترب‌پی: لغو = بازپرداخت (یا جلوگیری از زنده‌شدن پرداخت در جریان).
+    // اگر ترب‌پی قطعاً رد کند، خطا می‌دهد و سفارش محلی لغو نمی‌شود.
+    if (cancelling && order.paymentGateway === TOROBPAY) {
+      await this.torobpay.refundOnCancel(order.id);
+    }
+
     let updated;
-    if (cancelling && order.stockApplied) {
-      // لغو سفارش: اگر موجودی قبلاً کسر شده بود، برگردان
+    if (cancelling) {
       updated = await this.prisma.$transaction(async (tx) => {
-        for (const it of order.items) {
-          await tx.product.update({
-            where: { id: it.productId },
-            data: { stock: { increment: it.quantity } },
-          });
+        // برگرداندن موجودی فقط یک بار: شرط stockApplied=true اتمیک است، پس دو
+        // لغو همزمان یا تغییر هم‌زمان توسط درگاه موجودی را دوبار برنمی‌گرداند.
+        const released = await tx.order.updateMany({
+          where: { id, tenantId: order.tenantId, stockApplied: true },
+          data: { stockApplied: false },
+        });
+        if (released.count) {
+          // اقلام دارای تنوع: موجودی به همان تنوع برمی‌گردد (نه محصول مادر)
+          await applyStock(tx, order.items, 'increment');
         }
         return tx.order.update({
           where: { id },
-          data: { ...data, status: 'CANCELLED', stockApplied: false },
+          data: { ...data, status: 'CANCELLED' },
         });
       });
     } else {
@@ -114,7 +267,8 @@ export class OrdersService {
     const res = await this.prisma.order.updateMany({
       where: {
         paymentStatus: 'PENDING',
-        paymentGateway: { not: null },
+        // ترب‌پی چرخه‌ی خودش را دارد و cron تطبیق TorobPayService آن را می‌بندد
+        AND: [{ paymentGateway: { not: null } }, { paymentGateway: { not: TOROBPAY } }],
         stockApplied: false,
         createdAt: { lt: cutoff },
       },

@@ -1,21 +1,23 @@
 import { Controller, Get, Param, Res } from '@nestjs/common';
 import { Response } from 'express';
-import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Public } from '../../common/decorators/auth.decorators';
+import { TorobCatalogService } from '../torob/torob-catalog.service';
 
 @Controller('feed')
 export class FeedController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly config: ConfigService,
+    private readonly catalog: TorobCatalogService,
   ) {}
 
   /**
-   * فید XML محصولات برای ترب.
-   * عمومی است (ربات ترب بدون لاگین می‌خواند).
-   * tenantId را مستقیم از پارامتر می‌گیریم (نه از CLS) چون این endpoint
-   * با prisma معمولی کوئری می‌زند نه scoped.
+   * فید XML محصولات (نسخه‌ی قدیمی اتصال ترب؛ برای سازگاری نگه داشته شده).
+   * مسیر اصلی اکنون Torob API v3 است (TorobApiController).
+   * عمومی است؛ tenantId مستقیم از پارامتر می‌آید (نه CLS).
+   *
+   * اصلاح‌ها نسبت به نسخه‌ی قبل: دامنه‌ی اختصاصی، آدرس درست عکس (دامنه‌ی API)،
+   * قیمت قبل از تخفیف، تنوع‌ها، و حذف محصولات soft-delete شده.
    */
   @Public()
   @Get('torob/:tenantId.xml')
@@ -25,57 +27,46 @@ export class FeedController {
   ) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
-      select: { id: true, name: true, subdomain: true, status: true },
+      select: { status: true },
     });
 
-    const products =
-      tenant && tenant.status === 'ACTIVE'
-        ? await this.prisma.product.findMany({
-            where: { tenantId, status: 'ACTIVE' },
-            include: { images: { orderBy: { sortOrder: 'asc' }, take: 1 } },
-          })
+    const rows =
+      tenant?.status === 'ACTIVE'
+        ? TorobCatalogService.sort(
+            await this.catalog.build(tenantId),
+            'date_added_desc',
+          )
         : [];
 
-    const platformDomain =
-      this.config.get<string>('PLATFORM_DOMAIN') ?? 'platform.com';
-    const storeBase = tenant
-      ? `https://${tenant.subdomain}.${platformDomain}`
-      : '';
-
-    const xml = this.buildXml(products, storeBase);
-    res.set('Content-Type', 'application/xml; charset=utf-8');
-    res.send(xml);
-  }
-
-  private buildXml(products: any[], storeBase: string) {
-    const esc = (s: string) =>
+    const esc = (s: unknown) =>
       String(s ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
 
-    const items = products
-      .map((p) => {
-        const image = p.images?.[0]?.url
-          ? `${storeBase}${p.images[0].url}`
-          : '';
-        const link = `${storeBase}/product/${p.slug}`;
-        const availability = p.stock > 0 ? 'instock' : 'outofstock';
-        return `    <product>
-      <id>${esc(p.id)}</id>
-      <name>${esc(p.title)}</name>
-      <price>${esc(p.price)}</price>
-      <availability>${availability}</availability>
-      <product_link>${esc(link)}</product_link>
-      <image_link>${esc(image)}</image_link>
-    </product>`;
-      })
+    const items = rows
+      .map(
+        (p) => `    <product>
+      <id>${esc(p.page_unique)}</id>
+      <group_id>${esc(p.product_group_id)}</group_id>
+      <name>${esc(p.subtitle || p.title)}</name>
+      <price>${p.current_price}</price>${
+        p.old_price ? `\n      <old_price>${p.old_price}</old_price>` : ''
+      }
+      <availability>${p.availability ? 'instock' : 'outofstock'}</availability>
+      <product_link>${esc(p.page_url)}</product_link>
+      <image_link>${esc(p.image_links[0] ?? '')}</image_link>${
+        p.guarantee ? `\n      <guarantee>${esc(p.guarantee)}</guarantee>` : ''
+      }
+    </product>`,
+      )
       .join('\n');
 
-    return `<?xml version="1.0" encoding="UTF-8"?>
+    res.set('Content-Type', 'application/xml; charset=utf-8');
+    res.send(`<?xml version="1.0" encoding="UTF-8"?>
 <products>
 ${items}
-</products>`;
+</products>`);
   }
 }

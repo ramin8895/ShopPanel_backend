@@ -1,12 +1,38 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClsService } from 'nestjs-cls';
+import { SmsService } from '../sms/sms.service';
+
+/** ارقام فارسی/عربی → انگلیسی و حذف فاصله/خط تیره؛ +98 و 0098 → 0 */
+export function normalizeIranMobile(raw: string): string {
+  const en = String(raw ?? '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[\s\-()]/g, '');
+  if (en.startsWith('+98')) return '0' + en.slice(3);
+  if (en.startsWith('0098')) return '0' + en.slice(4);
+  if (en.startsWith('98') && en.length === 12) return '0' + en.slice(2);
+  if (en.startsWith('9') && en.length === 10) return '0' + en;
+  return en;
+}
+
+/** فاصله‌ی مجاز بین دو پیامک آزمایشی برای هر فروشگاه */
+const TEST_SMS_COOLDOWN_MS = 60_000;
 
 @Injectable()
 export class SettingsService {
+  /** آخرین زمان ارسال پیامک آزمایشی به تفکیک فروشگاه (ضد اسپم؛ در حافظه) */
+  private readonly lastTestSms = new Map<string, number>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly cls: ClsService,
+    private readonly sms: SmsService,
   ) {}
 
   /**
@@ -30,6 +56,27 @@ export class SettingsService {
     // نام نمایشی روی Tenant ذخیره می‌شود؛ بقیه روی StoreSettings
     const { name, ...settings } = data;
 
+    if (settings.orderSmsPhones !== undefined) {
+      settings.orderSmsPhones = this.cleanPhones(settings.orderSmsPhones);
+    }
+    if (settings.orderSmsEnabled === true) {
+      // روشن‌کردن بدون شماره بی‌معناست؛ شماره‌های فعلی را هم در نظر بگیر
+      const phones =
+        settings.orderSmsPhones ??
+        (
+          await this.prisma.storeSettings.findUnique({
+            where: { tenantId },
+            select: { orderSmsPhones: true },
+          })
+        )?.orderSmsPhones ??
+        [];
+      if (!phones.length) {
+        throw new BadRequestException(
+          'برای فعال‌سازی اعلان سفارش حداقل یک شماره موبایل وارد کنید',
+        );
+      }
+    }
+
     const [tenant, saved] = await this.prisma.$transaction([
       name !== undefined
         ? this.prisma.tenant.update({
@@ -49,6 +96,64 @@ export class SettingsService {
     ]);
 
     return { ...saved, name: tenant?.name ?? '' };
+  }
+
+  /** نرمال‌سازی، اعتبارسنجی و حذف تکراری شماره‌های اعلان سفارش */
+  private cleanPhones(input: unknown): string[] {
+    if (!Array.isArray(input)) return [];
+    const out: string[] = [];
+    for (const raw of input) {
+      const p = normalizeIranMobile(String(raw));
+      if (!p) continue;
+      if (!/^09\d{9}$/.test(p)) {
+        throw new BadRequestException(
+          `شماره «${raw}» معتبر نیست (مثال: 09123456789)`,
+        );
+      }
+      if (!out.includes(p)) out.push(p);
+    }
+    if (out.length > 3) {
+      throw new BadRequestException('حداکثر ۳ شماره برای اعلان سفارش مجاز است');
+    }
+    return out;
+  }
+
+  /** پیامک آزمایشی به شماره‌های ذخیره‌شده‌ی اعلان سفارش */
+  async testOrderSms() {
+    const tenantId = this.cls.get<string>('tenantId');
+    const last = this.lastTestSms.get(tenantId) ?? 0;
+    if (Date.now() - last < TEST_SMS_COOLDOWN_MS) {
+      throw new HttpException(
+        'لطفاً یک دقیقه بعد دوباره امتحان کنید',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const [tenant, st] = await Promise.all([
+      this.prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { name: true },
+      }),
+      this.prisma.storeSettings.findUnique({
+        where: { tenantId },
+        select: { orderSmsPhones: true },
+      }),
+    ]);
+    const phones = st?.orderSmsPhones ?? [];
+    if (!phones.length) {
+      throw new BadRequestException('ابتدا شماره‌ها را ذخیره کنید');
+    }
+    this.lastTestSms.set(tenantId, Date.now());
+
+    const text = `پیامک آزمایشی نکس‌کارت: از این پس سفارش‌های جدید «${
+      tenant?.name ?? 'فروشگاه'
+    }» به این شماره اطلاع داده می‌شود.`;
+    const results = await Promise.all(
+      phones.map(async (phone) => ({
+        phone,
+        ...(await this.sms.sendResult(phone, text)),
+      })),
+    );
+    return { results };
   }
 
   /** تنظیمات درگاه پرداخت فروشگاه (upsert) */

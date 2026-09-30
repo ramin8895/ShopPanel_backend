@@ -6,6 +6,9 @@ import { ZarinpalGateway } from './gateways/zarinpal.gateway';
 import { MockGateway } from './gateways/mock.gateway';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { resolveStoreBaseUrl } from '../../common/utils/store-url';
+import { applyStock } from '../../common/utils/stock';
+import { TOROBPAY, TorobPayService } from './torobpay/torobpay.service';
 
 @Injectable()
 export class PaymentsService {
@@ -14,6 +17,7 @@ export class PaymentsService {
     private readonly config: ConfigService,
     private readonly loyalty: LoyaltyService,
     private readonly notifications: NotificationsService,
+    private readonly torobpay: TorobPayService,
   ) {}
 
   private apiBase() {
@@ -39,21 +43,34 @@ export class PaymentsService {
     throw new BadRequestException('درگاه پشتیبانی نمی‌شود');
   }
 
+  /** زرین‌پال (یا درگاه تست) برای این فروشگاه فعال است؟ */
+  async zarinpalEnabled(tenantId: string) {
+    const setting = await this.getSetting(tenantId);
+    return !!setting?.enabled;
+  }
+
   /**
-   * اگر فروشگاه پرداخت آنلاین فعال دارد، برای سفارش یک تراکنش می‌سازد و
-   * paymentUrl برمی‌گرداند. در غیر این صورت null (یعنی پرداخت در محل/دستی).
+   * برای سفارش تراکنش می‌سازد و paymentUrl برمی‌گرداند.
+   *  - gateway=TOROBPAY → ترب‌پی (خرید اعتباری)
+   *  - در غیر این صورت اگر زرین‌پال فعال باشد → زرین‌پال/تست
+   *  - وگرنه null (پرداخت در محل/دستی)
    */
   async createForOrder(
     tenantId: string,
     order: { id: string; orderNumber: number; totalAmount: any },
     mobile?: string,
+    gatewayChoice?: string,
   ): Promise<{ paymentUrl: string } | null> {
+    if (gatewayChoice === TOROBPAY) {
+      return this.torobpay.startPayment(order.id);
+    }
+
     const setting = await this.getSetting(tenantId);
     if (!setting?.enabled) return null;
 
     const gateway = this.gatewayFor(setting);
-const base = await this.storeBaseUrl(tenantId);
-const callbackUrl = `${base}/payment/verify?orderId=${order.id}`;
+    const base = await this.storeBaseUrl(tenantId);
+    const callbackUrl = `${base}/payment/verify?orderId=${order.id}`;
     const result = await gateway.request({
       orderId: order.id,
       amount: Number(order.totalAmount),
@@ -72,61 +89,60 @@ const callbackUrl = `${base}/payment/verify?orderId=${order.id}`;
 
     return { paymentUrl: result.paymentUrl };
   }
-private async markFailed(orderId: string) {
-  return this.prisma.order.update({
-    where: { id: orderId },
-    data: { paymentStatus: 'FAILED', status: 'CANCELLED' },
-  });
-}
-  /** تأیید پرداخت پس از بازگشت از درگاه. سفارش را به‌روز می‌کند. */
+
+  /** فقط سفارشی که هنوز PENDING است ناموفق می‌شود (پرداخت موفق را خراب نکن) */
+  private async markFailed(orderId: string) {
+    await this.prisma.order.updateMany({
+      where: { id: orderId, paymentStatus: 'PENDING' },
+      data: { paymentStatus: 'FAILED', status: 'CANCELLED' },
+    });
+    return this.prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+  }
+
+  /** تأیید پرداخت پس از بازگشت از درگاه (زرین‌پال/تست). سفارش را به‌روز می‌کند. */
   async verifyOrder(orderId: string, authority?: string, status?: string) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: { items: true },
     });
     if (!order) throw new NotFoundException('سفارش پیدا نشد');
+    if (order.paymentGateway === TOROBPAY) {
+      throw new BadRequestException('این سفارش با ترب‌پی پرداخت می‌شود');
+    }
 
     // قبلاً پرداخت شده
     if (order.paymentStatus === 'SUCCESS') return { ok: true, order };
 
     // کاربر پرداخت را لغو کرد یا ناموفق بود
-      // کاربر پرداخت را لغو کرد یا ناموفق بود
     if (status && status.toUpperCase() !== 'OK') {
       return { ok: false, order: await this.markFailed(orderId) };
     }
 
-const setting = await this.getSetting(order.tenantId);
-if (!setting) return { ok: false, order: await this.markFailed(orderId) };
+    const setting = await this.getSetting(order.tenantId);
+    if (!setting) return { ok: false, order: await this.markFailed(orderId) };
 
-const gateway = this.gatewayFor(setting);
+    // Authority از URL (قابل دستکاری) فقط باید با همانی که ذخیره کرده‌ایم یکی باشد؛
+    // وگرنه یک authority پرداخت‌شده (کد 101 زرین‌پال) روی سفارش دیگری با همان
+    // مبلغ replay می‌شد. درگاه تست authority ثابت «TEST» برمی‌گرداند.
+    const isMock = setting.testMode || !setting.merchantId;
+    if (!isMock && authority && authority !== order.paymentAuthority) {
+      return { ok: false, order: await this.markFailed(orderId) };
+    }
+    const gateway = this.gatewayFor(setting);
     const verify = await gateway.verify({
-      authority: authority || order.paymentAuthority || '',
+      authority: isMock ? authority || '' : order.paymentAuthority || '',
       amount: Number(order.totalAmount),
     });
 
-if (!verify.success) {
-  return { ok: false, order: await this.markFailed(orderId) };
-}
-    // پرداخت موفق: سفارش را به‌روز کن و در صورت نیاز موجودی را کسر کن
-    // (برای سفارش‌های آنلاین موجودی هنگام ثبت کسر نشده است)
+    if (!verify.success) {
+      return { ok: false, order: await this.markFailed(orderId) };
+    }
+
+    // پرداخت موفق: claim اتمیک تا دو بازگشت همزمان (رفرش صفحه، دوبار کلیک)
+    // موجودی/امتیاز/پیامک را دوبار اعمال نکنند.
     const updated = await this.prisma.$transaction(async (tx) => {
-      if (!order.stockApplied) {
-        for (const it of order.items) {
-          if (it.variantId) {
-            await tx.productVariant.update({
-              where: { id: it.variantId },
-              data: { stock: { decrement: it.quantity } },
-            });
-          } else {
-            await tx.product.update({
-              where: { id: it.productId },
-              data: { stock: { decrement: it.quantity } },
-            });
-          }
-        }
-      }
-      return tx.order.update({
-        where: { id: orderId },
+      const claim = await tx.order.updateMany({
+        where: { id: orderId, paymentStatus: { not: 'SUCCESS' } },
         data: {
           paymentStatus: 'SUCCESS',
           status: 'PROCESSING',
@@ -134,7 +150,16 @@ if (!verify.success) {
           stockApplied: true,
         },
       });
+      if (!claim.count) return null;
+      // برای سفارش‌های آنلاین موجودی هنگام ثبت کسر نشده است
+      if (!order.stockApplied) {
+        await applyStock(tx, order.items, 'decrement');
+      }
+      return tx.order.findUniqueOrThrow({ where: { id: orderId } });
     });
+    if (!updated) {
+      return { ok: true, order: await this.prisma.order.findUniqueOrThrow({ where: { id: orderId } }) };
+    }
 
     // امتیاز باشگاه مشتریان پس از پرداخت موفق
     await this.loyalty.earnForOrder({
@@ -144,54 +169,17 @@ if (!verify.success) {
       totalAmount: updated.totalAmount,
     });
 
-    // اعلان تأیید پرداخت به مشتری (پیامک + ایمیل) — غیرمسدودکننده
-    const [customer, tenant] = await Promise.all([
-      this.prisma.customer.findUnique({
-        where: { id: updated.customerId },
-        select: { phone: true, email: true },
-      }),
-      this.prisma.tenant.findUnique({
-        where: { id: updated.tenantId },
-        select: { name: true },
-      }),
-    ]);
-    if (customer) {
-      void this.notifications.paymentConfirmed({
-        storeName: tenant?.name,
-        customerPhone: customer.phone,
-        customerEmail: customer.email,
-        orderNumber: updated.orderNumber,
-        totalAmount: Number(updated.totalAmount),
-      });
-    }
+    // اعلان سفارش قطعی (تأیید پرداخت به مشتری + سفارش جدید به فروشنده)
+    void this.notifications.orderConfirmed(updated.id, { paid: true });
 
     return { ok: true, order: updated };
   }
 
-  /** آدرس پایه‌ی فروشگاه برای بازگرداندن مشتری بعد از پرداخت */
-/** آدرس پایه‌ی فروشگاه: دامنه‌ی اختصاصیِ تأییدشده، وگرنه زیردامنه‌ی پلتفرم */
-async storeBaseUrl(tenantId: string): Promise<string> {
-  if (this.config.get<string>('nodeEnv') !== 'production') {
-    return 'http://localhost:3001';
+  /** آدرس پایه‌ی فروشگاه: دامنه‌ی اختصاصیِ تأییدشده، وگرنه زیردامنه‌ی پلتفرم */
+  storeBaseUrl(tenantId: string): Promise<string> {
+    return resolveStoreBaseUrl(this.prisma, this.config, tenantId);
   }
 
-  const custom = await this.prisma.domain.findFirst({
-    where: { tenantId, status: 'VERIFIED', sslStatus: 'ISSUED' },
-    orderBy: { createdAt: 'asc' },
-    select: { domain: true },
-  });
-  if (custom?.domain) return `https://${custom.domain}`;
-
-  const tenant = await this.prisma.tenant.findUnique({
-    where: { id: tenantId },
-    select: { subdomain: true },
-  });
-  const domain = this.config.get<string>('platformDomain') || 'nexcart.ir';
-  return `https://${tenant?.subdomain}.${domain}`;
-}
-
-
-  
   /** HTML صفحه‌ی شبیه‌سازی پرداخت (حالت تست) */
   mockPageHtml(orderId: string): string {
     const base = this.apiBase();

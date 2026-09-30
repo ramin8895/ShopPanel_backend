@@ -32,6 +32,7 @@ import { SettingsModule } from './modules/settings/settings.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { FeedModule } from './modules/feed/feed.module';
+import { TorobModule } from './modules/torob/torob.module';
 import { StorefrontModule } from './modules/storefront/storefront.module';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 import { AdminModule } from './modules/admin/admin.module';
@@ -96,6 +97,7 @@ import { AdminSmsModule } from './modules/admin-sms/admin-sms.module';   // ← 
     UploadsModule,
     IntegrationsModule,
     FeedModule,
+    TorobModule,
     StorefrontModule,
     SubscriptionsModule,
     AdminModule,

@@ -2,10 +2,14 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Patch,
+  Post,
   UseGuards,
 } from '@nestjs/common';
 import { SettingsService } from './settings.service';
+import { TorobPayService } from '../payments/torobpay/torobpay.service';
+import { ClsService } from 'nestjs-cls';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 import { NoImpersonation } from '../../common/decorators/auth.decorators';
 import {
@@ -13,6 +17,8 @@ import {
   AuthUser,
 } from '../../common/decorators/current-user.decorator';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsInt,
   IsOptional,
@@ -41,11 +47,27 @@ class UpdateSettingsDto {
   @IsOptional() @IsBoolean() loyaltyEnabled?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(100) loyaltyPercent?: number;
   @IsOptional() @IsInt() @Min(0) @Max(100) taxPercent?: number;
+  // پیامک سفارش جدید به فروشنده؛ نرمال‌سازی و اعتبارسنجی شماره‌ها در سرویس
+  @IsOptional() @IsBoolean() orderSmsEnabled?: boolean;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3, { message: 'حداکثر ۳ شماره برای اعلان سفارش مجاز است' })
+  @IsString({ each: true })
+  orderSmsPhones?: string[];
 }
 
 class UpdateProfileDto {
   @IsOptional() @IsString() fullName?: string;
   @IsOptional() @IsString() phone?: string;
+}
+
+class UpdateTorobPayDto {
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  // خالی = مقدار ذخیره‌شده‌ی قبلی (اسرار هیچ‌وقت به فرانت برنمی‌گردند)
+  @IsOptional() @IsString() @Length(0, 200) clientId?: string;
+  @IsOptional() @IsString() @Length(0, 500) clientSecret?: string;
+  @IsOptional() @IsString() @Length(0, 200) username?: string;
+  @IsOptional() @IsString() @Length(0, 500) password?: string;
 }
 
 class UpdatePaymentDto {
@@ -57,7 +79,11 @@ class UpdatePaymentDto {
 
 @Controller()
 export class SettingsController {
-  constructor(private readonly settingsService: SettingsService) {}
+  constructor(
+    private readonly settingsService: SettingsService,
+    private readonly torobpay: TorobPayService,
+    private readonly cls: ClsService,
+  ) {}
 
   // تنظیمات فروشگاه نیاز به tenant دارد
   @UseGuards(TenantOwnershipGuard)
@@ -72,6 +98,14 @@ export class SettingsController {
     return this.settingsService.updateSettings(dto);
   }
 
+  /** ارسال پیامک آزمایشی به شماره‌های اعلان سفارش (ذخیره‌شده) */
+  @UseGuards(TenantOwnershipGuard)
+  @Post('settings/order-sms/test')
+  @HttpCode(200)
+  testOrderSms() {
+    return this.settingsService.testOrderSms();
+  }
+
   // تنظیمات درگاه پرداخت (نیاز به tenant)
   @UseGuards(TenantOwnershipGuard)
   @Get('settings/payment')
@@ -83,6 +117,27 @@ export class SettingsController {
   @Patch('settings/payment')
   updatePayment(@Body() dto: UpdatePaymentDto) {
     return this.settingsService.updatePayment(dto);
+  }
+
+  // ترب‌پی (خرید اعتباری) — اسرار مرچنت جابه‌جایی پول است → در جانشینی مسدود
+  @UseGuards(TenantOwnershipGuard)
+  @Get('settings/payment/torobpay')
+  getTorobPay() {
+    return this.torobpay.publicSettings(this.cls.get<string>('tenantId'));
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @NoImpersonation()
+  @Patch('settings/payment/torobpay')
+  updateTorobPay(@Body() dto: UpdateTorobPayDto) {
+    return this.torobpay.saveSettings(this.cls.get<string>('tenantId'), dto);
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @Post('settings/payment/torobpay/test')
+  @HttpCode(200)
+  testTorobPay() {
+    return this.torobpay.testConnection(this.cls.get<string>('tenantId'));
   }
 
   // پروفایل نیاز به tenant ندارد، فقط کاربر لاگین‌شده

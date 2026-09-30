@@ -10,6 +10,12 @@ import { LoyaltyService } from '../loyalty/loyalty.service';
 import { ShippingService } from '../shipping/shipping.service';
 import { CouponsService } from '../coupons/coupons.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PaymentsService } from '../payments/payments.service';
+import {
+  TOROBPAY,
+  TorobPayService,
+} from '../payments/torobpay/torobpay.service';
+import { applyStock, OutOfStockError } from '../../common/utils/stock';
 
 @Injectable()
 export class StorefrontService {
@@ -19,6 +25,8 @@ export class StorefrontService {
     private readonly loyalty: LoyaltyService,
     private readonly coupons: CouponsService,
     private readonly notifications: NotificationsService,
+    private readonly payments: PaymentsService,
+    private readonly torobpay: TorobPayService,
   ) {}
 
   /**
@@ -93,9 +101,10 @@ export class StorefrontService {
   async getSitemap(tenantId: string) {
     const [products, categories, pages] = await Promise.all([
       this.prisma.product.findMany({
-        where: { tenantId, status: 'ACTIVE' },
+        where: { tenantId, status: 'ACTIVE', deletedAt: null },
         select: { slug: true, updatedAt: true },
-        orderBy: { updatedAt: 'desc' },
+        // ترب: «به ترتیب جدیدترین محصول»
+        orderBy: { createdAt: 'desc' },
       }),
       this.prisma.category.findMany({
         where: { tenantId },
@@ -178,7 +187,21 @@ export class StorefrontService {
         select: { taxPercent: true },
       }),
     ]);
-    return { shippingMethods: methods, taxPercent: settings?.taxPercent ?? 0 };
+    const [zarinpal, torobpay] = await Promise.all([
+      this.payments.zarinpalEnabled(tenantId),
+      this.torobpay.isEnabled(tenantId),
+    ]);
+    return {
+      shippingMethods: methods,
+      taxPercent: settings?.taxPercent ?? 0,
+      // درگاه‌های قابل انتخاب. ترب‌پی فقط وقتی نمایش داده شود که
+      // GET /storefront/payment/torobpay/eligible?amount=… برای مبلغ نهایی true بدهد.
+      payment: {
+        zarinpal,
+        torobpay,
+        torobpayMinAmount: 20_000,
+      },
+    };
   }
 
   /**
@@ -815,6 +838,29 @@ export class StorefrontService {
    * ثبت سفارش از سمت مشتری.
    * قیمت‌ها از دیتابیس خوانده می‌شوند (نه از کلاینت) تا دستکاری ممکن نباشد.
    */
+  /** وضعیت پرداخت سفارش (برای polling صفحه‌ی نتیجه) — بدون داده‌ی شخصی */
+  async paymentStatus(tenantId: string, orderId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(orderId ?? '')) {
+      throw new BadRequestException('شناسه‌ی سفارش نامعتبر است');
+    }
+    const o = await this.prisma.order.findFirst({
+      where: { id: orderId, tenantId },
+      select: { orderNumber: true, paymentStatus: true, paymentRefId: true },
+    });
+    if (!o) throw new NotFoundException('سفارش پیدا نشد');
+    return {
+      orderNumber: o.orderNumber,
+      // PENDING = هنوز در حال بررسی، SUCCESS = پرداخت شد، بقیه = ناموفق
+      status:
+        o.paymentStatus === 'SUCCESS'
+          ? 'ok'
+          : o.paymentStatus === 'PENDING'
+            ? 'pending'
+            : 'failed',
+      ref: o.paymentStatus === 'SUCCESS' ? o.paymentRefId : null,
+    };
+  }
+
   async createOrder(
     tenantId: string,
     dto: CreateStorefrontOrderDto,
@@ -937,6 +983,27 @@ export class StorefrontService {
     // مبلغ قبل از کسر امتیاز: (کالاها − تخفیف) + مالیات + ارسال
     const totalAmount = taxableBase + taxAmount + shippingCost;
 
+    // درگاه انتخابی و آدرس ساخت‌یافته (ترب‌پی استان/شهر/کدپستی را اجباری می‌خواهد)
+    const toEn = (v?: string) =>
+      (v ?? '')
+        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/[\s-]/g, '');
+    const postalCode = dto.postalCode ? toEn(dto.postalCode) : undefined;
+    const useTorobPay = dto.gateway === TOROBPAY;
+    if (useTorobPay) {
+      TorobPayService.validateCheckout({ ...dto, postalCode });
+    }
+    const addressJson =
+      dto.address || dto.province || dto.city || postalCode
+        ? {
+            text: dto.address ?? '',
+            ...(dto.province ? { province: dto.province.trim() } : {}),
+            ...(dto.city ? { city: dto.city.trim() } : {}),
+            ...(postalCode ? { postalCode } : {}),
+          }
+        : undefined;
+
     // مشتری: بر اساس شماره تلفن upsert
     const customer = await this.prisma.customer.upsert({
       where: { tenantId_phone: { tenantId, phone: dto.phone } },
@@ -944,22 +1011,19 @@ export class StorefrontService {
         tenantId,
         phone: dto.phone,
         fullName: dto.fullName,
-        address: dto.address ? { text: dto.address } : undefined,
+        address: addressJson,
       },
       update: {
         fullName: dto.fullName,
-        address: dto.address ? { text: dto.address } : undefined,
+        address: addressJson,
       },
     });
 
     // آیا پرداخت آنلاین فعال است؟ اگر بله، موجودی هنگام ثبت سفارش کم نمی‌شود
     // و فقط بعد از پرداخت موفق (در verify) کسر می‌شود تا با پرداخت‌های ناتمام
     // موجودی نشت نکند. برای پرداخت‌در‌محل، همان لحظه‌ی ثبت کسر می‌شود.
-    const paySetting = await this.prisma.paymentSetting.findUnique({
-      where: { tenantId },
-      select: { enabled: true },
-    });
-    const online = !!paySetting?.enabled;
+    // ترب‌پی همیشه آنلاین است؛ در غیر این صورت زرین‌پال (اگر فعال باشد)
+    const online = useTorobPay || (await this.payments.zarinpalEnabled(tenantId));
 
     // خرج‌کردن امتیاز: فقط برای مشتری وارد‌شده‌ای که خودِ همین سفارش را ثبت می‌کند.
     // ۱ امتیاز = ۱ تومان تخفیف. سقف = موجودی امتیاز و مبلغ سفارش.
@@ -981,8 +1045,19 @@ export class StorefrontService {
     }
     const finalTotal = totalAmount - pointsUsed;
 
+    // ترب‌پی: صلاحیت روی مبلغ نهایی (بعد از امتیاز) بررسی می‌شود
+    if (useTorobPay) {
+      const elig = await this.torobpay.eligible(tenantId, finalTotal);
+      if (!elig.eligible) {
+        throw new BadRequestException(
+          'پرداخت با ترب‌پی برای این سفارش در دسترس نیست؛ روش پرداخت دیگری انتخاب کنید',
+        );
+      }
+    }
+
     // ساخت سفارش + اقلام در یک تراکنش
-    const order = await this.prisma.$transaction(async (tx) => {
+    const order = await this.prisma
+      .$transaction(async (tx) => {
       const created = await tx.order.create({
         data: {
           tenantId,
@@ -998,7 +1073,7 @@ export class StorefrontService {
           couponCode,
           discountAmount,
           stockApplied: !online,
-          shippingAddress: dto.address ? { text: dto.address } : undefined,
+          shippingAddress: addressJson,
           notes: dto.notes,
           items: {
             create: lineItems.map((li) => ({
@@ -1015,20 +1090,9 @@ export class StorefrontService {
 
       // کم‌کردن موجودی فقط برای سفارش‌های پرداخت‌در‌محل
       // اقلام دارای تنوع، موجودی‌شان در سطح variant کسر می‌شود
+      // strict: دو سفارش همزمان روی آخرین موجودی، موجودی را منفی نکنند
       if (!online) {
-        for (const li of lineItems) {
-          if (li.variantId) {
-            await tx.productVariant.update({
-              where: { id: li.variantId },
-              data: { stock: { decrement: li.quantity } },
-            });
-          } else {
-            await tx.product.update({
-              where: { id: li.productId },
-              data: { stock: { decrement: li.quantity } },
-            });
-          }
-        }
+        await applyStock(tx, lineItems, 'decrement', { strict: true });
       }
 
       // کسر امتیاز خرج‌شده + ثبت در تاریخچه
@@ -1065,7 +1129,15 @@ export class StorefrontService {
       }
 
       return created;
-    });
+    })
+      .catch((e) => {
+        if (e instanceof OutOfStockError) {
+          throw new BadRequestException(
+            'موجودی یکی از کالاها همین حالا تمام شد؛ سبد خرید را دوباره بررسی کنید',
+          );
+        }
+        throw e;
+      });
 
     // برای سفارش‌های پرداخت‌در‌محل، امتیاز همان لحظه کسب می‌شود.
     // (برای آنلاین، بعد از پرداخت موفق در verifyOrder انجام می‌شود.)
@@ -1078,18 +1150,11 @@ export class StorefrontService {
       });
     }
 
-    // اعلان ثبت سفارش به مشتری (پیامک + ایمیل) — غیرمسدودکننده
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { id: tenantId },
-      select: { name: true },
-    });
-    void this.notifications.orderPlaced({
-      storeName: tenant?.name,
-      customerPhone: customer.phone,
-      customerEmail: customer.email,
-      orderNumber: order.orderNumber,
-      totalAmount: Number(order.totalAmount),
-    });
+    // اعلان سفارش (مشتری + فروشنده) — فقط برای پرداخت‌در‌محل همین‌جا.
+    // سفارش آنلاین تا پرداخت تأیید نشده «قطعی» نیست؛ اعلانش در verify می‌رود.
+    if (!online) {
+      void this.notifications.orderConfirmed(order.id, { paid: false });
+    }
 
     return order;
   }

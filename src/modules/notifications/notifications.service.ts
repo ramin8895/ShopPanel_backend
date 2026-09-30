@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { SmsService } from '../sms/sms.service';
 import { MailerService } from './mailer.service';
+import { PrismaService } from '../../prisma/prisma.service';
 
 export interface OrderNotice {
   storeName?: string;
@@ -12,16 +13,114 @@ export interface OrderNotice {
 
 const fmt = (n: number) => Math.round(Number(n)).toLocaleString('fa-IR');
 
+/** برچسب فارسی درگاه برای پیامک فروشنده */
+const GATEWAY_FA: Record<string, string> = {
+  ZARINPAL: 'زرین‌پال',
+  TOROBPAY: 'ترب‌پی (اقساطی)',
+  TEST: 'درگاه تست',
+};
+
 /**
  * ارکستراسیون اعلان‌ها: هر رویداد به‌صورت همزمان پیامک و (در صورت وجود ایمیل) ایمیل می‌فرستد.
  * همه‌ی فراخوانی‌ها fire-and-forget هستند و جریان اصلی را بلاک نمی‌کنند.
  */
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger('Notifications');
+
   constructor(
     private readonly sms: SmsService,
     private readonly mailer: MailerService,
+    private readonly prisma: PrismaService,
   ) {}
+
+  /**
+   * نقطه‌ی واحد اعلانِ «سفارش قطعی شد».
+   *  - پرداخت در محل: همان لحظه‌ی ثبت سفارش صدا زده می‌شود (paid=false)
+   *  - پرداخت آنلاین: فقط بعد از تأیید موفق پرداخت (paid=true)
+   * این‌طوری سفارش‌هایی که به درگاه رفتند و پرداخت نشدند نه برای مشتری و نه
+   * برای فروشنده پیامک «ثبت سفارش» نمی‌سازند.
+   */
+  async orderConfirmed(orderId: string, opts: { paid: boolean }): Promise<void> {
+    try {
+      const order = await this.prisma.order.findUnique({
+        where: { id: orderId },
+        select: {
+          orderNumber: true,
+          totalAmount: true,
+          paymentGateway: true,
+          tenant: {
+            select: {
+              name: true,
+              settings: {
+                select: { orderSmsEnabled: true, orderSmsPhones: true },
+              },
+            },
+          },
+          customer: { select: { fullName: true, phone: true, email: true } },
+          _count: { select: { items: true } },
+        },
+      });
+      if (!order) return;
+
+      const notice: OrderNotice = {
+        storeName: order.tenant?.name,
+        customerPhone: order.customer.phone,
+        customerEmail: order.customer.email,
+        orderNumber: order.orderNumber,
+        totalAmount: Number(order.totalAmount),
+      };
+
+      const tasks: Promise<unknown>[] = [
+        opts.paid ? this.paymentConfirmed(notice) : this.orderPlaced(notice),
+      ];
+
+      const s = order.tenant?.settings;
+      if (s?.orderSmsEnabled && s.orderSmsPhones?.length) {
+        const payLabel = opts.paid
+          ? `آنلاین — ${GATEWAY_FA[order.paymentGateway ?? ''] ?? 'پرداخت‌شده'}`
+          : 'پرداخت در محل / دستی';
+        const text = this.sellerText({
+          storeName: notice.storeName,
+          orderNumber: order.orderNumber,
+          totalAmount: notice.totalAmount,
+          customer: order.customer.fullName || order.customer.phone,
+          customerPhone: order.customer.phone,
+          itemsCount: order._count.items,
+          payLabel,
+        });
+        for (const phone of s.orderSmsPhones) {
+          tasks.push(this.sms.send(phone, text));
+        }
+      }
+
+      await Promise.all(tasks);
+    } catch (e) {
+      this.logger.warn(
+        `order notification ${orderId} failed: ${(e as Error).message}`,
+      );
+    }
+  }
+
+  /** متن پیامک سفارش جدید برای فروشنده (کوتاه تا در ۲ پارت جا شود) */
+  sellerText(n: {
+    storeName?: string;
+    orderNumber: number;
+    totalAmount: number;
+    customer: string;
+    customerPhone: string;
+    itemsCount: number;
+    payLabel: string;
+  }) {
+    return [
+      `سفارش جدید در «${n.storeName || 'فروشگاه'}»`,
+      `شماره: ${n.orderNumber}`,
+      `مبلغ: ${fmt(n.totalAmount)} تومان (${n.itemsCount.toLocaleString('fa-IR')} قلم)`,
+      `مشتری: ${n.customer} ${n.customer === n.customerPhone ? '' : n.customerPhone}`.trim(),
+      `پرداخت: ${n.payLabel}`,
+      'نکس‌کارت',
+    ].join('\n');
+  }
 
   /** اعلان ثبت سفارش به مشتری */
   async orderPlaced(n: OrderNotice): Promise<void> {
