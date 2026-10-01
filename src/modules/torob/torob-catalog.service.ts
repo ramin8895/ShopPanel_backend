@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PricingService } from '../campaigns/pricing.service';
 import {
   absoluteAssetUrl,
   resolveStoreBaseUrl,
@@ -58,6 +59,7 @@ export class TorobCatalogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly pricing: PricingService,
   ) {}
 
   storeBaseUrl(tenantId: string) {
@@ -91,6 +93,9 @@ export class TorobCatalogService {
       },
     });
 
+    // رویداد فروش: ترب باید همان قیمتی را ببیند که مشتری در سایت می‌بیند
+    const campaigns = await this.pricing.active(tenantId);
+
     const rows: TorobProduct[] = [];
     for (const p of products) {
       const url = `${base}/product/${encodeURIComponent(p.slug)}`;
@@ -116,19 +121,17 @@ export class TorobCatalogService {
         date_added: p.createdAt.toISOString(),
         date_updated: p.updatedAt.toISOString(),
       };
-      const compareAt = p.compareAtPrice != null ? Number(p.compareAtPrice) : null;
-
       if (!p.variants.length) {
-        const price = Number(p.price);
+        const u = this.pricing.unit(campaigns, p);
+        const price = u.price;
+        const old = u.compareAtPrice;
         const available = p.stock > 0;
         rows.push({
           ...common,
           page_unique: p.id,
           page_url: url,
           current_price: available ? price : 0,
-          ...(available && compareAt && compareAt > price
-            ? { old_price: compareAt }
-            : {}),
+          ...(available && old && old > price ? { old_price: old } : {}),
           availability: available,
           image_links: images,
           spec,
@@ -137,8 +140,9 @@ export class TorobCatalogService {
       }
 
       for (const v of p.variants) {
-        const ownPrice = v.price != null;
-        const price = Number(v.price ?? p.price);
+        const u = this.pricing.unit(campaigns, p, v.price);
+        const price = u.price;
+        const old = u.compareAtPrice;
         const available = v.stock > 0;
         const vImage = absoluteAssetUrl(this.config, v.imageUrl);
         const options =
@@ -155,10 +159,8 @@ export class TorobCatalogService {
           page_url: `${url}?variant=${v.id}`,
           subtitle: v.name ? `${p.title} - ${v.name}`.slice(0, 500) : undefined,
           current_price: available ? price : 0,
-          // قیمت قبل از تخفیفِ محصول فقط وقتی معنا دارد که تنوع قیمت خودش را نداشته باشد
-          ...(available && !ownPrice && compareAt && compareAt > price
-            ? { old_price: compareAt }
-            : {}),
+          // old_price: قیمت قبل از رویداد، یا قیمت خط‌خورده‌ی محصول برای تنوعِ بدون قیمتِ خودش
+          ...(available && old && old > price ? { old_price: old } : {}),
           availability: available,
           image_links: vImage ? [vImage, ...images.filter((i) => i !== vImage)] : images,
           spec: vSpec,

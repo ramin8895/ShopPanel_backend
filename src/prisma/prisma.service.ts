@@ -22,6 +22,11 @@ const TENANT_MODELS = new Set([
   'ProductQuestion',
   'ShippingMethod',
   'Coupon',
+  'Campaign',
+  'Invoice',
+  'Redirect',
+  'BlogPost',
+  'BlogCategory',
 ]);
 
 @Injectable()

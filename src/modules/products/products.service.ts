@@ -6,6 +6,7 @@ import {
 import { ClsService } from 'nestjs-cls';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SeoService } from '../seo/seo.service';
 import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
 
 @Injectable()
@@ -13,6 +14,7 @@ export class ProductsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cls: ClsService,
+    private readonly seo: SeoService,
   ) {}
 
   // از this.prisma.scoped استفاده می‌کنیم تا tenantId خودکار اعمال شود.
@@ -57,7 +59,7 @@ export class ProductsService {
   async create(dto: CreateProductDto) {
     await this.assertWithinProductLimit();
     const { images, attributes, variants, ...rest } = dto;
-    return this.prisma.scoped.product.create({
+    const created = await this.prisma.scoped.product.create({
       data: {
         ...rest,
         stock: dto.stock ?? 0,
@@ -86,6 +88,9 @@ export class ProductsService {
         brand: true,
       },
     });
+    // اگر ریدایرکتی از این آدرس (مثلاً محصول حذف‌شده‌ی قبلی) مانده، صفحه را نپوشاند
+    await this.seo.onPathLive(created.tenantId, `/product/${created.slug}`);
+    return created;
   }
 
   findAll(params: { search?: string; categoryId?: string; brandId?: string }) {
@@ -123,12 +128,12 @@ export class ProductsService {
   }
 
   async update(id: string, dto: UpdateProductDto) {
-    await this.findOne(id); // اطمینان از تعلق به همین tenant
+    const current = await this.findOne(id); // اطمینان از تعلق به همین tenant
 
     const { images, attributes, variants, ...rest } = dto;
 
     // برای سادگی: اگر images/attributes/variants آمد، قبلی‌ها را پاک و جایگزین کن
-    return this.prisma.scoped.product.update({
+    const updated = await this.prisma.scoped.product.update({
       where: { id },
       data: {
         ...rest,
@@ -172,6 +177,11 @@ export class ProductsService {
         brand: true,
       },
     });
+    // اسلاگ عوض شد → ریدایرکت ۳۰۱ خودکار از آدرس قبلی
+    if (dto.slug && dto.slug !== current.slug) {
+      await this.seo.onSlugChange(current.tenantId, '/product', current.slug, updated.slug);
+    }
+    return updated;
   }
 
   async remove(id: string) {
@@ -179,8 +189,11 @@ export class ProductsService {
     // تلاش برای حذف واقعی؛ تصاویر/ویژگی‌ها/تنوع‌ها/نظرات و... با
     // onDelete: Cascade خودکار پاک می‌شوند. تنها مانع، OrderItem است که
     // برای حفظ تاریخچه‌ی سفارش نباید حذف شود.
+    const redirectAway = () =>
+      this.seo.onProductDeleted(product.tenantId, product.slug, product.category?.slug);
     try {
       await this.prisma.scoped.product.delete({ where: { id } });
+      await redirectAway();
       return { deleted: 'hard' as const };
     } catch (e) {
       // P2003 = نقض کلید خارجی (محصول در سفارش‌ها استفاده شده) → حذف نرم
@@ -198,6 +211,7 @@ export class ProductsService {
             slug: `${product.slug}-deleted-${Date.now()}`,
           },
         });
+        await redirectAway();
         return { deleted: 'soft' as const };
       }
       throw e;

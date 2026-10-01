@@ -4,6 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import { LoyaltyService } from '../loyalty/loyalty.service';
@@ -16,6 +17,11 @@ import {
   TorobPayService,
 } from '../payments/torobpay/torobpay.service';
 import { applyStock, OutOfStockError } from '../../common/utils/stock';
+import { PricingService } from '../campaigns/pricing.service';
+import { InvoicesService } from '../invoices/invoices.service';
+import { SeoService } from '../seo/seo.service';
+import { trackingAllowedForHost } from '../seo/seo.types';
+import { normalizeThemeSettings } from '../../common/utils/theme-settings';
 
 @Injectable()
 export class StorefrontService {
@@ -27,7 +33,64 @@ export class StorefrontService {
     private readonly notifications: NotificationsService,
     private readonly payments: PaymentsService,
     private readonly torobpay: TorobPayService,
+    private readonly pricing: PricingService,
+    private readonly invoices: InvoicesService,
+    private readonly seo: SeoService,
   ) {}
+
+  /**
+   * کارت‌های محصول خروجی: قیمت رویداد فروش اعمال می‌شود و hasVariants
+   * (برای «افزودن سریع» روی کارت) از شمارش تنوع‌های فعال ساخته می‌شود.
+   */
+  private async cards<
+    T extends {
+      id: string;
+      price: unknown;
+      compareAtPrice?: unknown;
+      categoryId?: string | null;
+      brandId?: string | null;
+      _count?: { variants?: number };
+    },
+  >(tenantId: string, list: T[]) {
+    const priced = await this.pricing.cards(tenantId, list as any[]);
+    return priced.map((p: any) => {
+      const { _count, categoryId, brandId, ...rest } = p;
+      return { ...rest, hasVariants: (_count?.variants ?? 0) > 0 };
+    });
+  }
+
+  /**
+   * محصولات تخفیف‌دار برای «شگفت‌انگیز»/«تخفیف‌های ویژه»: هم تخفیف دستیِ
+   * خودِ کالا (compareAtPrice) و هم کالاهای تحت رویداد فروش فعال.
+   */
+  private async discountedProducts(tenantId: string, limit = 10) {
+    const campaigns = await this.pricing.active(tenantId);
+    const now = new Date();
+    const live = campaigns.filter((c) => c.startsAt <= now && c.endsAt > now);
+
+    const or: any[] = [{ compareAtPrice: { not: null } }];
+    for (const c of live) {
+      if (c.scope === 'ALL') or.push({});
+      else if (c.scope === 'CATEGORIES')
+        or.push({ categoryId: { in: Array.from(c.categoryIds) } });
+      else if (c.scope === 'BRANDS')
+        or.push({ brandId: { in: Array.from(c.brandIds) } });
+      else or.push({ id: { in: Array.from(c.productIds) } });
+    }
+    const candidates = await this.prisma.product.findMany({
+      where: { tenantId, status: 'ACTIVE', deletedAt: null, OR: or },
+      select: StorefrontService.productCardSelect,
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    const priced = await this.cards(tenantId, candidates);
+    const pct = (p: { price: string; compareAtPrice: string | null }) =>
+      p.compareAtPrice ? 1 - Number(p.price) / Number(p.compareAtPrice) : 0;
+    return priced
+      .filter((p) => p.compareAtPrice && Number(p.compareAtPrice) > Number(p.price))
+      .sort((a, b) => pct(b) - pct(a))
+      .slice(0, limit);
+  }
 
   /**
    * تشخیص فروشگاه از روی host (ساب‌دامین یا دامین اختصاصی).
@@ -63,7 +126,7 @@ export class StorefrontService {
   }
 
   /** اطلاعات فروشگاه + تنظیمات برای هدر/فوتر storefront */
-  async getStoreInfo(tenantId: string) {
+  async getStoreInfo(tenantId: string, host?: string) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       select: {
@@ -86,12 +149,36 @@ export class StorefrontService {
             googleSiteVerification: true,
             enamadCode: true,
             zarinpalCode: true,
+            seoSettings: true,
+            trackingSettings: true,
           },
         },
       },
     });
     if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
-    return tenant;
+
+    const { seoSettings, trackingSettings, ...settings } = tenant.settings ?? ({} as any);
+    const seo = await this.seo.getSettings(tenantId);
+    const platformDomain = this.config.get<string>('PLATFORM_DOMAIN') ?? 'platform.com';
+    // کدهای گوگل فقط روی دامنه‌ی اختصاصیِ غیر .ir (گوگل ادز .ir را نمی‌پذیرد)
+    const tracking =
+      host && trackingAllowedForHost(host, platformDomain) ? (trackingSettings ?? null) : null;
+
+    return {
+      ...tenant,
+      themeSettings: normalizeThemeSettings(tenant.themeSettings),
+      settings: tenant.settings ? settings : null,
+      seo: {
+        productTitleTemplate: seo.productTitleTemplate,
+        productDescTemplate: seo.productDescTemplate,
+        categoryTitleTemplate: seo.categoryTitleTemplate,
+        categoryDescTemplate: seo.categoryDescTemplate,
+        blogTitleTemplate: seo.blogTitleTemplate,
+        robotsExtra: seo.robotsExtra,
+        noindexFilters: seo.noindexFilters,
+      },
+      tracking,
+    };
   }
 
   /**
@@ -101,17 +188,24 @@ export class StorefrontService {
   async getSitemap(tenantId: string) {
     const [products, categories, pages] = await Promise.all([
       this.prisma.product.findMany({
-        where: { tenantId, status: 'ACTIVE', deletedAt: null },
-        select: { slug: true, updatedAt: true },
+        where: { tenantId, status: 'ACTIVE', deletedAt: null, noindex: false },
+        select: {
+          slug: true,
+          updatedAt: true,
+          title: true,
+          // نقشه‌ی تصویر (image sitemap)
+          images: { orderBy: { sortOrder: 'asc' }, take: 3, select: { url: true } },
+        },
         // ترب: «به ترتیب جدیدترین محصول»
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.category.findMany({
-        where: { tenantId },
+        // دسته‌ی خالی soft-404 است؛ در نقشه‌ی سایت نمی‌آید
+        where: { tenantId, noindex: false, products: { some: { status: 'ACTIVE', deletedAt: null } } },
         select: { slug: true },
       }),
       this.prisma.page.findMany({
-        where: { tenantId, isPublished: true },
+        where: { tenantId, isPublished: true, noindex: false },
         select: { slug: true, updatedAt: true },
       }),
     ]);
@@ -144,6 +238,9 @@ export class StorefrontService {
         slug: true,
         description: true,
         imageUrl: true,
+        metaTitle: true,
+        metaDescription: true,
+        noindex: true,
         parent: { select: { name: true, slug: true } },
         children: {
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -187,13 +284,16 @@ export class StorefrontService {
         select: { taxPercent: true },
       }),
     ]);
-    const [zarinpal, torobpay] = await Promise.all([
+    const [zarinpal, torobpay, invoice] = await Promise.all([
       this.payments.zarinpalEnabled(tenantId),
       this.torobpay.isEnabled(tenantId),
+      this.invoices.publicOptions(tenantId),
     ]);
     return {
       shippingMethods: methods,
       taxPercent: settings?.taxPercent ?? 0,
+      // فاکتور رسمی: آیا گزینه‌ی «فاکتور رسمی می‌خواهم» در تسویه نمایش داده شود
+      invoice,
       // درگاه‌های قابل انتخاب. ترب‌پی فقط وقتی نمایش داده شود که
       // GET /storefront/payment/torobpay/eligible?amount=… برای مبلغ نهایی true بدهد.
       payment: {
@@ -224,7 +324,7 @@ export class StorefrontService {
   }
 
   /** لیست محصولات فعال با فیلتر و مرتب‌سازی */
-  listProducts(
+  async listProducts(
     tenantId: string,
     params: {
       categorySlug?: string;
@@ -233,24 +333,17 @@ export class StorefrontService {
       minPrice?: number;
       maxPrice?: number;
       inStock?: boolean;
-      sort?: 'newest' | 'price_asc' | 'price_desc';
+      onSale?: boolean;
+      sort?: 'newest' | 'price_asc' | 'price_desc' | 'discount';
     },
   ) {
-    const priceFilter: { gte?: number; lte?: number } = {};
-    if (params.minPrice != null) priceFilter.gte = params.minPrice;
-    if (params.maxPrice != null) priceFilter.lte = params.maxPrice;
-
-    const orderBy =
-      params.sort === 'price_asc'
-        ? { price: 'asc' as const }
-        : params.sort === 'price_desc'
-          ? { price: 'desc' as const }
-          : { createdAt: 'desc' as const };
-
-    return this.prisma.product.findMany({
+    // فیلتر و مرتب‌سازی قیمت بعد از اعمال رویداد فروش (در JS) انجام می‌شود،
+    // چون قیمت نمایشی ممکن است با ستون price دیتابیس فرق داشته باشد.
+    const rows = await this.prisma.product.findMany({
       where: {
         tenantId,
         status: 'ACTIVE',
+        deletedAt: null,
         ...(params.categorySlug
           ? { category: { slug: params.categorySlug } }
           : {}),
@@ -258,24 +351,30 @@ export class StorefrontService {
         ...(params.search
           ? { title: { contains: params.search, mode: 'insensitive' } }
           : {}),
-        ...(Object.keys(priceFilter).length ? { price: priceFilter } : {}),
         ...(params.inStock ? { stock: { gt: 0 } } : {}),
       },
-      select: {
-        id: true,
-        title: true,
-        slug: true,
-        price: true,
-        compareAtPrice: true,
-        stock: true,
-        images: {
-          orderBy: { sortOrder: 'asc' },
-          take: 1,
-          select: { url: true },
-        },
-      },
-      orderBy,
+      select: StorefrontService.productCardSelect,
+      orderBy: { createdAt: 'desc' },
     });
+
+    let list = await this.cards(tenantId, rows);
+    if (params.minPrice != null)
+      list = list.filter((p) => Number(p.price) >= params.minPrice!);
+    if (params.maxPrice != null)
+      list = list.filter((p) => Number(p.price) <= params.maxPrice!);
+    const pct = (p: { price: string; compareAtPrice: string | null }) =>
+      p.compareAtPrice && Number(p.compareAtPrice) > Number(p.price)
+        ? 1 - Number(p.price) / Number(p.compareAtPrice)
+        : 0;
+    // «شگفت‌انگیزها»: تخفیف دستی یا رویداد فروش
+    if (params.onSale) list = list.filter((p) => pct(p) > 0);
+    if (params.sort === 'price_asc')
+      list.sort((a, b) => Number(a.price) - Number(b.price));
+    else if (params.sort === 'price_desc')
+      list.sort((a, b) => Number(b.price) - Number(a.price));
+    else if (params.sort === 'discount')
+      list.sort((a, b) => pct(b) - pct(a));
+    return list;
   }
 
   /**
@@ -309,7 +408,7 @@ export class StorefrontService {
     }
 
     const candidates = await this.prisma.product.findMany({
-      where: { tenantId, status: 'ACTIVE', OR: or },
+      where: { tenantId, status: 'ACTIVE', deletedAt: null, OR: or },
       select: { ...StorefrontService.productCardSelect, title: true },
       orderBy: { createdAt: 'desc' },
       take: 30,
@@ -329,7 +428,10 @@ export class StorefrontService {
     });
     scored.sort((a, b) => b.score - a.score);
 
-    return scored.slice(0, limit).map((s) => s.p);
+    return this.cards(
+      tenantId,
+      scored.slice(0, limit).map((s) => s.p),
+    );
   }
 
   /** انتخاب فیلدهای کارت محصول (مشترک) */
@@ -340,11 +442,16 @@ export class StorefrontService {
     price: true,
     compareAtPrice: true,
     stock: true,
+    // برای تشخیص محدوده‌ی رویداد فروش (در خروجی حذف می‌شوند)
+    categoryId: true,
+    brandId: true,
+    // دو تصویر: قالب بوتیک با هاور، تصویر دوم را نشان می‌دهد
     images: {
       orderBy: { sortOrder: 'asc' as const },
-      take: 1,
+      take: 2,
       select: { url: true },
     },
+    _count: { select: { variants: { where: { isActive: true } } } },
   };
 
   /**
@@ -352,7 +459,7 @@ export class StorefrontService {
    * دسته‌بندی‌های اصلی (با عکس و تعداد محصول)، محصولات تخفیف‌دار، و جدیدترین‌ها.
    */
   async getHome(tenantId: string) {
-    const [slides, categories, discountCandidates, newest, rawSections] =
+    const [slides, categories, discounted, newestRaw, rawSections] =
       await Promise.all([
         this.prisma.slide.findMany({
           where: { tenantId, isActive: true },
@@ -377,15 +484,10 @@ export class StorefrontService {
             _count: { select: { products: true } },
           },
         }),
-        // محصولاتی که compareAtPrice دارند؛ مقایسه‌ی دو ستون در JS انجام می‌شود
+        // تخفیف دستی کالا + رویداد فروش فعال
+        this.discountedProducts(tenantId),
         this.prisma.product.findMany({
-          where: { tenantId, status: 'ACTIVE', compareAtPrice: { not: null } },
-          select: StorefrontService.productCardSelect,
-          orderBy: { createdAt: 'desc' },
-          take: 20,
-        }),
-        this.prisma.product.findMany({
-          where: { tenantId, status: 'ACTIVE' },
+          where: { tenantId, status: 'ACTIVE', deletedAt: null },
           select: StorefrontService.productCardSelect,
           orderBy: { createdAt: 'desc' },
           take: 8,
@@ -398,10 +500,7 @@ export class StorefrontService {
         }),
       ]);
 
-    const discounted = discountCandidates
-      .filter((p) => Number(p.compareAtPrice) > Number(p.price))
-      .slice(0, 10);
-
+    const newest = await this.cards(tenantId, newestRaw);
     const sections = await this.enrichSections(tenantId, rawSections, discounted);
 
     return { slides, categories, discounted, newest, sections };
@@ -435,12 +534,17 @@ export class StorefrontService {
               });
               if (!category) return null;
               const products = await this.prisma.product.findMany({
-                where: { tenantId, status: 'ACTIVE', category: { slug } },
+                where: {
+                  tenantId,
+                  status: 'ACTIVE',
+                  deletedAt: null,
+                  category: { slug },
+                },
                 select: StorefrontService.productCardSelect,
                 orderBy: { createdAt: 'desc' },
                 take: 4,
               });
-              return { category, products };
+              return { category, products: await this.cards(tenantId, products) };
             }),
           ).then((boxes) => boxes.filter(Boolean));
         }
@@ -464,24 +568,16 @@ export class StorefrontService {
     });
     if (!category) return [];
 
-    const [rawSections, discountCandidates] = await Promise.all([
-      this.prisma.homeSection.findMany({
-        where: { tenantId, categoryId: category.id, isActive: true },
-        orderBy: { sortOrder: 'asc' },
-        include: { items: { orderBy: { sortOrder: 'asc' } } },
-      }),
-      this.prisma.product.findMany({
-        where: { tenantId, status: 'ACTIVE', compareAtPrice: { not: null } },
-        select: StorefrontService.productCardSelect,
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-      }),
-    ]);
+    const rawSections = await this.prisma.homeSection.findMany({
+      where: { tenantId, categoryId: category.id, isActive: true },
+      orderBy: { sortOrder: 'asc' },
+      include: { items: { orderBy: { sortOrder: 'asc' } } },
+    });
     if (rawSections.length === 0) return [];
 
-    const discounted = discountCandidates
-      .filter((p) => Number(p.compareAtPrice) > Number(p.price))
-      .slice(0, 10);
+    const discounted = rawSections.some((s) => s.type === 'AMAZING')
+      ? await this.discountedProducts(tenantId)
+      : [];
 
     return this.enrichSections(tenantId, rawSections, discounted);
   }
@@ -500,12 +596,13 @@ export class StorefrontService {
       .filter((id): id is string => !!id);
     if (ids.length === 0) return [];
     const products = await this.prisma.product.findMany({
-      where: { id: { in: ids }, status: 'ACTIVE' },
+      where: { id: { in: ids }, tenantId, status: 'ACTIVE', deletedAt: null },
       select: StorefrontService.productCardSelect,
     });
     // حفظ ترتیب پرفروشی
     const byId = new Map(products.map((p) => [p.id, p]));
-    return ids.map((id) => byId.get(id)).filter(Boolean);
+    const ordered = ids.map((id) => byId.get(id)).filter((p) => !!p);
+    return this.cards(tenantId, ordered as typeof products);
   }
 
   /** جزئیات یک محصول با اسلاگ (به‌همراه خلاصه‌ی امتیاز) */
@@ -539,8 +636,11 @@ export class StorefrontService {
       _count: { rating: true },
     });
 
+    // قیمت رویداد فروش روی محصول و تنوع‌ها (تنوعِ دارای قیمتِ خودش جدا)
+    const priced = await this.pricing.detail(tenantId, product);
+    const { categoryId, brandId, tenantId: _t, ...rest } = priced as any;
     return {
-      ...product,
+      ...rest,
       ratingAvg: rating._avg.rating ?? 0,
       ratingCount: rating._count.rating,
     };
@@ -567,7 +667,13 @@ export class StorefrontService {
 
     const fetch = (where: Record<string, unknown>) =>
       this.prisma.product.findMany({
-        where: { tenantId, status: 'ACTIVE', id: { not: current.id }, ...where },
+        where: {
+          tenantId,
+          status: 'ACTIVE',
+          deletedAt: null,
+          id: { not: current.id },
+          ...where,
+        },
         select: StorefrontService.productCardSelect,
         orderBy: { createdAt: 'desc' },
         take: limit,
@@ -581,7 +687,7 @@ export class StorefrontService {
     // تکمیل: جدیدترین محصولات دیگر
     if (picked.size < limit) add(await fetch({}));
 
-    return Array.from(picked.values()).slice(0, limit);
+    return this.cards(tenantId, Array.from(picked.values()).slice(0, limit));
   }
 
   /**
@@ -727,7 +833,10 @@ export class StorefrontService {
       orderBy: { createdAt: 'desc' },
       select: { product: { select: StorefrontService.productCardSelect } },
     });
-    return rows.map((r) => r.product);
+    return this.cards(
+      tenantId,
+      rows.map((r) => r.product),
+    );
   }
 
   /** فقط شناسه‌ی محصولات علاقه‌مندی (برای علامت‌گذاری قلب‌ها در UI) */
@@ -815,6 +924,87 @@ export class StorefrontService {
     });
   }
 
+  // ───────────── رویداد فروش و قیمت لحظه‌ای سبد ─────────────
+
+  /** رویدادهای فروش در حال اجرا (نوار شمارش معکوس و بنر) */
+  activeCampaigns(tenantId: string) {
+    return this.pricing.publicActive(tenantId);
+  }
+
+  /**
+   * قیمت لحظه‌ای اقلام سبد. سبد در localStorage قیمت لحظه‌ی افزودن را نگه
+   * می‌دارد؛ با شروع/پایان رویداد یا تغییر قیمت، صفحه‌ی سبد و تسویه از این
+   * endpoint قیمت درست را می‌گیرند. couponBase = جمع اقلامی که کد تخفیف
+   * رویشان مجاز است (برای اعتبارسنجی زنده‌ی کوپن).
+   */
+  async quoteCart(
+    tenantId: string,
+    items: { productId: string; variantId?: string | null; quantity?: number }[],
+  ) {
+    const list = (Array.isArray(items) ? items : []).slice(0, 100);
+    const ids = Array.from(new Set(list.map((i) => String(i.productId))));
+    const vids = list.map((i) => i.variantId).filter((v): v is string => !!v);
+    const [products, variants, campaigns] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { id: { in: ids }, tenantId, status: 'ACTIVE', deletedAt: null },
+        select: {
+          id: true,
+          title: true,
+          price: true,
+          compareAtPrice: true,
+          stock: true,
+          categoryId: true,
+          brandId: true,
+        },
+      }),
+      vids.length
+        ? this.prisma.productVariant.findMany({
+            where: { id: { in: vids }, product: { tenantId } },
+            select: { id: true, productId: true, price: true, stock: true, isActive: true },
+          })
+        : Promise.resolve(
+            [] as {
+              id: string;
+              productId: string;
+              price: Prisma.Decimal | null;
+              stock: number;
+              isActive: boolean;
+            }[],
+          ),
+      this.pricing.active(tenantId),
+    ]);
+
+    let couponBase = 0;
+    const lines = list.map((i) => {
+      const p = products.find((x) => x.id === i.productId);
+      const qty = Math.max(1, Math.floor(Number(i.quantity) || 1));
+      if (!p) {
+        return { productId: i.productId, variantId: i.variantId ?? null, available: false };
+      }
+      const v = i.variantId
+        ? variants.find((x) => x.id === i.variantId && x.productId === p.id)
+        : undefined;
+      if (i.variantId && (!v || !v.isActive)) {
+        return { productId: p.id, variantId: i.variantId, available: false };
+      }
+      const u = this.pricing.unit(campaigns, p, v ? v.price : undefined);
+      const stock = v ? v.stock : p.stock;
+      if (!u.campaign || u.campaign.allowCoupons) couponBase += u.price * qty;
+      return {
+        productId: p.id,
+        variantId: v?.id ?? null,
+        available: stock > 0,
+        stock,
+        price: u.price,
+        compareAtPrice: u.compareAtPrice,
+        campaign: u.campaign
+          ? { id: u.campaign.id, label: u.campaign.label, allowCoupons: u.campaign.allowCoupons }
+          : null,
+      };
+    });
+    return { lines, couponBase };
+  }
+
   /** صفحات منتشرشده‌ی فروشگاه (برای فوتر) */
   getPages(tenantId: string) {
     return this.prisma.page.findMany({
@@ -828,7 +1018,15 @@ export class StorefrontService {
   async getPage(tenantId: string, slug: string) {
     const page = await this.prisma.page.findFirst({
       where: { tenantId, slug, isPublished: true },
-      select: { slug: true, title: true, body: true, updatedAt: true },
+      select: {
+        slug: true,
+        title: true,
+        body: true,
+        updatedAt: true,
+        metaTitle: true,
+        metaDescription: true,
+        noindex: true,
+      },
     });
     if (!page) throw new NotFoundException('صفحه پیدا نشد');
     return page;
@@ -845,11 +1043,19 @@ export class StorefrontService {
     }
     const o = await this.prisma.order.findFirst({
       where: { id: orderId, tenantId },
-      select: { orderNumber: true, paymentStatus: true, paymentRefId: true },
+      select: {
+        id: true,
+        orderNumber: true,
+        paymentStatus: true,
+        paymentRefId: true,
+        totalAmount: true,
+      },
     });
     if (!o) throw new NotFoundException('سفارش پیدا نشد');
     return {
       orderNumber: o.orderNumber,
+      // مبلغ برای رویداد purchase گوگل (بدون داده‌ی شخصی)
+      total: Number(o.totalAmount),
       // PENDING = هنوز در حال بررسی، SUCCESS = پرداخت شد، بقیه = ناموفق
       status:
         o.paymentStatus === 'SUCCESS'
@@ -858,6 +1064,8 @@ export class StorefrontService {
             ? 'pending'
             : 'failed',
       ref: o.paymentStatus === 'SUCCESS' ? o.paymentRefId : null,
+      receiptUrl:
+        o.paymentStatus === 'SUCCESS' ? this.invoices.receiptUrl(o.id) : null,
     };
   }
 
@@ -869,12 +1077,16 @@ export class StorefrontService {
     if (!dto.items?.length) {
       throw new BadRequestException('سبد خرید خالی است');
     }
+    // درخواست فاکتور رسمی قبل از هر نوشتنی اعتبارسنجی می‌شود
+    const invoiceRequest = await this.invoices.checkoutRequest(tenantId, dto.invoice);
 
     // محصولات را از DB بخوان و قیمت واقعی را محاسبه کن
     const productIds = dto.items.map((i) => i.productId);
     const products = await this.prisma.product.findMany({
-      where: { id: { in: productIds }, tenantId, status: 'ACTIVE' },
+      where: { id: { in: productIds }, tenantId, status: 'ACTIVE', deletedAt: null },
     });
+    // رویدادهای فروش فعال: قیمت واحد هر قلم سمت سرور با همان منطق نمایش
+    const campaigns = await this.pricing.active(tenantId);
 
     // تنوع‌های انتخاب‌شده (در صورت وجود) را یک‌جا بخوان
     const variantIds = dto.items
@@ -907,12 +1119,16 @@ export class StorefrontService {
             `موجودی «${product.title} - ${variant.name}» کافی نیست`,
           );
         }
+        const u = this.pricing.unit(campaigns, product, variant.price);
         return {
           productId: product.id,
           variantId: variant.id,
           variantName: variant.name,
           quantity: item.quantity,
-          unitPrice: variant.price ?? product.price,
+          unitPrice: u.price,
+          listPrice: u.listPrice,
+          campaignId: u.campaign?.id ?? null,
+          couponEligible: !u.campaign || u.campaign.allowCoupons,
         };
       }
 
@@ -922,12 +1138,16 @@ export class StorefrontService {
           `موجودی محصول «${product.title}» کافی نیست`,
         );
       }
+      const u = this.pricing.unit(campaigns, product);
       return {
         productId: product.id,
         variantId: null as string | null,
         variantName: null as string | null,
         quantity: item.quantity,
-        unitPrice: product.price,
+        unitPrice: u.price,
+        listPrice: u.listPrice,
+        campaignId: u.campaign?.id ?? null,
+        couponEligible: !u.campaign || u.campaign.allowCoupons,
       };
     });
 
@@ -958,10 +1178,19 @@ export class StorefrontService {
     let couponCode: string | null = null;
     let couponId: string | null = null;
     if (dto.couponCode) {
+      // کالاهای رویدادی که «کد تخفیف هم‌زمان» را بسته‌اند در پایه‌ی کوپن نیستند
+      const couponBase = lineItems
+        .filter((li) => li.couponEligible)
+        .reduce((sum, li) => sum + Number(li.unitPrice) * li.quantity, 0);
+      if (couponBase <= 0) {
+        throw new BadRequestException(
+          'کد تخفیف روی کالاهای رویداد فروش فعلی قابل استفاده نیست',
+        );
+      }
       const result = await this.coupons.validateAndCompute(
         tenantId,
         dto.couponCode,
-        subtotal,
+        couponBase,
         authCustomerId,
       );
       discountAmount = result.discount;
@@ -1075,6 +1304,9 @@ export class StorefrontService {
           stockApplied: !online,
           shippingAddress: addressJson,
           notes: dto.notes,
+          ...(invoiceRequest
+            ? { invoiceRequest: invoiceRequest as any, invoiceRequestedAt: new Date() }
+            : {}),
           items: {
             create: lineItems.map((li) => ({
               productId: li.productId,
@@ -1082,6 +1314,8 @@ export class StorefrontService {
               variantName: li.variantName,
               quantity: li.quantity,
               unitPrice: li.unitPrice,
+              listPrice: li.listPrice,
+              campaignId: li.campaignId,
             })),
           },
         },

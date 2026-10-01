@@ -45,7 +45,10 @@ import { AssistantModule } from './modules/assistant/assistant.module';
 import { LumiereModule } from './modules/lumiere/lumiere.module';
 import { HealthModule } from './modules/health/health.module';
 import { SupportChatModule } from './modules/support-chat/support-chat.module';
-import { AdminSmsModule } from './modules/admin-sms/admin-sms.module';   // ← این
+import { AdminSmsModule } from './modules/admin-sms/admin-sms.module';
+import { CampaignsModule } from './modules/campaigns/campaigns.module';
+import { InvoicesModule } from './modules/invoices/invoices.module';
+import { SeoModule } from './modules/seo/seo.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -111,8 +114,13 @@ import { AdminSmsModule } from './modules/admin-sms/admin-sms.module';   // ← 
     LumiereModule,
     // چت پشتیبانی زنده‌ی فروشگاه ↔ مشتری
     SupportChatModule,
-        AdminModule,
-    AdminSmsModule,   // ← این
+    AdminSmsModule,
+    // رویداد فروش (تخفیف خودکار بدون کد) + PricingService سراسری
+    CampaignsModule,
+    // فاکتور رسمی/غیررسمی (HTML چاپی + PDF اختیاری با Chromium)
+    InvoicesModule,
+    // مرکز سئو (ریدایرکت، ۴۰۴، Web Vitals، بررسی سلامت) + وبلاگ
+    SeoModule,
     // ماژول‌های بعدی: PlansModule, UsersModule (admin)
   ],
   providers: [

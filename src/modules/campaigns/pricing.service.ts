@@ -1,0 +1,169 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import {
+  ActiveCampaign,
+  CampaignBadge,
+  PriceTarget,
+  PricedUnit,
+  badgeOf,
+  expandCategories,
+  num,
+  priceUnit,
+} from './pricing';
+
+/** کش رویدادهای فعال هر فروشگاه — کوتاه، چون شروع/پایان رویداد باید سریع دیده شود */
+const TTL_MS = 30_000;
+
+interface CacheEntry {
+  at: number;
+  campaigns: ActiveCampaign[];
+}
+
+/** کارت/محصول با قیمت رویداد اعمال‌شده (قیمت‌ها رشته، مثل Decimal سریال‌شده) */
+export type Priced<T> = Omit<T, 'price' | 'compareAtPrice'> & {
+  price: string;
+  compareAtPrice: string | null;
+  campaign: CampaignBadge | null;
+};
+
+/**
+ * قیمت‌گذاری رویداد فروش برای همه‌ی مسیرهای خواندن قیمت:
+ * استورفرانت، ثبت سفارش، API و فید ترب.
+ */
+@Injectable()
+export class PricingService {
+  private readonly cache = new Map<string, CacheEntry>();
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** بعد از ساخت/ویرایش/حذف رویداد صدا زده می‌شود */
+  invalidate(tenantId: string) {
+    this.cache.delete(tenantId);
+  }
+
+  /** رویدادهایی که الان فعال‌اند (یا تا TTL دیگر شروع می‌شوند) */
+  async active(tenantId: string): Promise<ActiveCampaign[]> {
+    const hit = this.cache.get(tenantId);
+    if (hit && Date.now() - hit.at < TTL_MS) return hit.campaigns;
+
+    const now = new Date();
+    const rows = await this.prisma.campaign.findMany({
+      where: {
+        tenantId,
+        isActive: true,
+        endsAt: { gt: now },
+        // رویدادی که تا چند ثانیه‌ی دیگر شروع می‌شود هم در کش باشد؛
+        // priceUnit خودش بازه را با ساعت لحظه‌ی درخواست چک می‌کند.
+        startsAt: { lte: new Date(now.getTime() + TTL_MS) },
+      },
+    });
+
+    let categories: { id: string; parentId: string | null }[] = [];
+    if (rows.some((r) => r.scope === 'CATEGORIES')) {
+      categories = await this.prisma.category.findMany({
+        where: { tenantId },
+        select: { id: true, parentId: true },
+      });
+    }
+
+    const campaigns: ActiveCampaign[] = rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      label: r.label,
+      scope: r.scope,
+      categoryIds:
+        r.scope === 'CATEGORIES'
+          ? expandCategories(r.categoryIds, categories)
+          : new Set(),
+      brandIds: new Set(r.brandIds),
+      productIds: new Set(r.productIds),
+      discountType: r.discountType === 'FIXED' ? 'FIXED' : 'PERCENT',
+      value: num(r.value),
+      maxDiscount: r.maxDiscount != null ? num(r.maxDiscount) : null,
+      startsAt: r.startsAt,
+      endsAt: r.endsAt,
+      skipDiscounted: r.skipDiscounted,
+      allowCoupons: r.allowCoupons,
+      showCountdown: r.showCountdown,
+      bannerImageUrl: r.bannerImageUrl,
+    }));
+
+    this.cache.set(tenantId, { at: Date.now(), campaigns });
+    return campaigns;
+  }
+
+  /** قیمت یک واحد (محصول بدون تنوع یا یک تنوع) */
+  unit(
+    campaigns: ActiveCampaign[],
+    product: PriceTarget,
+    variantPrice?: unknown,
+  ): PricedUnit {
+    const ownVariantPrice = variantPrice != null;
+    const base = ownVariantPrice ? num(variantPrice as any) : num(product.price);
+    // قیمت خط‌خورده‌ی محصول فقط برای واحدی معنا دارد که قیمت خودش را ندارد
+    const compareAt =
+      !ownVariantPrice && product.compareAtPrice != null
+        ? num(product.compareAtPrice)
+        : null;
+    return priceUnit(campaigns, product, base, compareAt);
+  }
+
+  /** کارت‌های محصول (لیست، صفحه‌ی اصلی، مرتبط‌ها، علاقه‌مندی‌ها) */
+  async cards<T extends PriceTarget>(tenantId: string, items: T[]): Promise<Priced<T>[]> {
+    if (!items.length) return [];
+    const campaigns = await this.active(tenantId);
+    return items.map((p) => this.decorate(campaigns, p));
+  }
+
+  decorate<T extends PriceTarget>(campaigns: ActiveCampaign[], p: T): Priced<T> {
+    const u = this.unit(campaigns, p);
+    return {
+      ...p,
+      price: String(u.price),
+      compareAtPrice: u.compareAtPrice != null ? String(u.compareAtPrice) : null,
+      campaign: badgeOf(u.campaign),
+    };
+  }
+
+  /**
+   * محصول کامل با تنوع‌ها: قیمت هر تنوعِ دارای قیمتِ خودش جدا حساب می‌شود و
+   * compareAtPrice تنوع (فیلد جدید) برای نمایش قیمت خط‌خورده پر می‌شود.
+   */
+  async detail<
+    T extends PriceTarget & {
+      variants?: { price: unknown; [k: string]: unknown }[];
+    },
+  >(tenantId: string, product: T) {
+    const campaigns = await this.active(tenantId);
+    const base = this.decorate(campaigns, product);
+    const variants = (product.variants ?? []).map((v) => {
+      if (v.price == null) return { ...v, compareAtPrice: null };
+      const u = this.unit(campaigns, product, v.price);
+      return {
+        ...v,
+        price: String(u.price),
+        compareAtPrice: u.compareAtPrice != null ? String(u.compareAtPrice) : null,
+      };
+    });
+    return { ...base, variants };
+  }
+
+  /** رویدادهای فعالِ قابل نمایش برای نوار شمارش معکوس استورفرانت */
+  async publicActive(tenantId: string) {
+    const now = new Date();
+    const list = await this.active(tenantId);
+    return list
+      .filter((c) => c.startsAt <= now && c.endsAt > now)
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        label: c.label,
+        scope: c.scope,
+        discountType: c.discountType,
+        value: c.value,
+        endsAt: c.endsAt.toISOString(),
+        showCountdown: c.showCountdown,
+        bannerImageUrl: c.bannerImageUrl,
+      }));
+  }
+}

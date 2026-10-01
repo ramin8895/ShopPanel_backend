@@ -4,6 +4,7 @@ import { SmsService } from '../sms/sms.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import { TorobPayService, TOROBPAY } from '../payments/torobpay/torobpay.service';
+import { InvoicesService } from '../invoices/invoices.service';
 import { applyStock } from '../../common/utils/stock';
 import {
   absoluteAssetUrl,
@@ -27,6 +28,7 @@ export class OrdersService {
     private readonly sms: SmsService,
     private readonly config: ConfigService,
     private readonly torobpay: TorobPayService,
+    private readonly invoices: InvoicesService,
   ) {}
 
   findAll(status?: string) {
@@ -233,6 +235,11 @@ export class OrdersService {
         where: { id },
         data,
       });
+    }
+
+    // فروش لغو شد → فاکتور رسمی معتبرش هم ابطال می‌شود (سند فروشِ انجام‌نشده)
+    if (cancelling) {
+      await this.invoices.cancelForOrder(order.id);
     }
 
     // اعلان پیامکی تغییر وضعیت به مشتری (fire-and-forget)

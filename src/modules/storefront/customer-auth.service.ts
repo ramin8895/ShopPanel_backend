@@ -6,6 +6,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
+import { InvoicesService } from '../invoices/invoices.service';
 import { CustomerLoginDto, CustomerRegisterDto } from './dto/customer-auth.dto';
 
 export interface CustomerJwtPayload {
@@ -20,6 +21,7 @@ export class CustomerAuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    private readonly invoices: InvoicesService,
   ) {}
 
   async register(tenantId: string, dto: CustomerRegisterDto) {
@@ -141,25 +143,41 @@ export class CustomerAuthService {
   /** سفارش‌های مشتری لاگین‌کرده */
   async getMyOrders(tenantId: string, authHeader?: string) {
     const customerId = this.resolveCustomerId(tenantId, authHeader);
-    return this.prisma.order.findMany({
-      where: { tenantId, customerId },
+    const orders = await this.prisma.order.findMany({
+      where: {
+        tenantId,
+        customerId,
+        // سفارش‌هایی که به درگاه رفتند و پرداخت نشدند، برای مشتری هم نمایش داده نمی‌شوند
+        NOT: { paymentStatus: 'FAILED', paymentGateway: { not: null } },
+      },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
         orderNumber: true,
         status: true,
+        paymentStatus: true,
+        paymentGateway: true,
         totalAmount: true,
+        trackingCode: true,
         createdAt: true,
+        invoiceRequestedAt: true,
         items: {
           select: {
             id: true,
             quantity: true,
             unitPrice: true,
+            variantName: true,
             product: { select: { title: true, slug: true } },
           },
         },
       },
     });
+    // لینک فاکتور غیررسمی/رسمی و امکان درخواست فاکتور رسمی برای هر سفارش
+    const links = await this.invoices.customerLinks(tenantId, orders);
+    return orders.map(({ paymentGateway, invoiceRequestedAt, ...o }) => ({
+      ...o,
+      invoice: links.get(o.id) ?? null,
+    }));
   }
 
   private buildAuthResponse(customer: {

@@ -145,7 +145,9 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
 
     include snippets/nexcart-security.conf;
-    add_header X-Frame-Options "SAMEORIGIN" always;
+    # پیش‌نمایش زنده‌ی قالب در پنل (iframe از dash.nexcart.ir) — به‌جای X-Frame-Options.
+    # فقط frame-ancestors؛ بقیه‌ی CSP عمداً خالی است (نماد اعتماد فروشنده‌ها).
+    add_header Content-Security-Policy "frame-ancestors 'self' https://dash.nexcart.ir" always;
 
     location /.well-known/acme-challenge/ { root ${WEBROOT}; }
 

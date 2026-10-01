@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -20,6 +21,10 @@ export class CreateCategoryDto {
   @IsOptional() @IsString() imageUrl?: string;
   @IsOptional() @IsString() parentId?: string;
   @IsOptional() @IsInt() sortOrder?: number;
+  @IsOptional() @IsString() @MaxLength(120) metaTitle?: string;
+  @IsOptional() @IsString() @MaxLength(320) metaDescription?: string;
+  @IsOptional() @IsString() @MaxLength(80) focusKeyword?: string;
+  @IsOptional() @IsBoolean() noindex?: boolean;
 }
 
 export class UpdateCategoryDto {
@@ -29,4 +34,8 @@ export class UpdateCategoryDto {
   @IsOptional() @IsString() imageUrl?: string;
   @IsOptional() @IsString() parentId?: string;
   @IsOptional() @IsInt() sortOrder?: number;
+  @IsOptional() @IsString() @MaxLength(120) metaTitle?: string;
+  @IsOptional() @IsString() @MaxLength(320) metaDescription?: string;
+  @IsOptional() @IsString() @MaxLength(80) focusKeyword?: string;
+  @IsOptional() @IsBoolean() noindex?: boolean;
 }

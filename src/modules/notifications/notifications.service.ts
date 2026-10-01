@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InvoicesService } from '../invoices/invoices.service';
 import { SmsService } from '../sms/sms.service';
 import { MailerService } from './mailer.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -32,6 +33,8 @@ export class NotificationsService {
     private readonly sms: SmsService,
     private readonly mailer: MailerService,
     private readonly prisma: PrismaService,
+    // اختیاری: در تست‌ها/اسکریپت‌هایی که InvoicesModule بالا نیامده هم کار کند
+    @Optional() private readonly invoices?: InvoicesService,
   ) {}
 
   /**
@@ -93,6 +96,9 @@ export class NotificationsService {
           tasks.push(this.sms.send(phone, text));
         }
       }
+
+      // صدور خودکار فاکتور رسمی (اگر مشتری درخواست داده و فروشنده autoIssue را روشن کرده)
+      if (this.invoices) tasks.push(this.invoices.onOrderConfirmed(orderId));
 
       await Promise.all(tasks);
     } catch (e) {

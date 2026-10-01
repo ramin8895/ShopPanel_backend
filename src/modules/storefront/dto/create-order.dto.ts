@@ -10,6 +10,7 @@ import {
   Matches,
   IsIn,
   MaxLength,
+  IsObject,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -80,6 +81,14 @@ export class CreateStorefrontOrderDto {
   @IsString()
   @MaxLength(20)
   postalCode?: string;
+
+  /**
+   * درخواست فاکتور رسمی (اختیاری). اعتبارسنجی دقیق (کد ملی، شناسه‌ی ملی،
+   * کدپستی) در InvoicesService.checkoutRequest → cleanBuyer انجام می‌شود.
+   */
+  @IsOptional()
+  @IsObject()
+  invoice?: Record<string, unknown>;
 
   @IsArray()
   @ArrayMinSize(1)

@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { CreateTenantDto, UpdateTenantDto } from './dto/tenant.dto';
+import { normalizeThemeSettings } from '../../common/utils/theme-settings';
 
 const RESERVED_SUBDOMAINS = new Set([
   'www',
@@ -97,10 +98,18 @@ export class TenantsService {
   }
 
   async update(ownerId: string, tenantId: string, dto: UpdateTenantDto) {
-    await this.findOneForOwner(ownerId, tenantId);
+    const current = await this.findOneForOwner(ownerId, tenantId);
+    const data: Record<string, any> = { ...dto };
+    if (dto.themeSettings !== undefined) {
+      // ادغام با تنظیمات فعلی + حذف کلیدهای ناشناخته (JSON دلخواه ذخیره نشود)
+      data.themeSettings = normalizeThemeSettings({
+        ...((current.themeSettings as object) ?? {}),
+        ...(dto.themeSettings ?? {}),
+      });
+    }
     return this.prisma.tenant.update({
       where: { id: tenantId },
-      data: dto,
+      data,
     });
   }
 

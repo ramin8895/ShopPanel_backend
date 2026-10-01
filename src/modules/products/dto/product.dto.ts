@@ -1,4 +1,5 @@
 import {
+  MaxLength,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -62,6 +63,8 @@ export class CreateProductDto {
   // سئو — خالی بماند، از عنوان/توضیح کوتاهِ محصول استفاده می‌شود
   @IsOptional() @IsString() metaTitle?: string;
   @IsOptional() @IsString() metaDescription?: string;
+  @IsOptional() @IsString() @MaxLength(80) focusKeyword?: string;
+  @IsOptional() @IsBoolean() noindex?: boolean;
 
   @IsNumber()
   @Min(0)
@@ -104,6 +107,8 @@ export class UpdateProductDto {
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsString() metaTitle?: string;
   @IsOptional() @IsString() metaDescription?: string;
+  @IsOptional() @IsString() @MaxLength(80) focusKeyword?: string;
+  @IsOptional() @IsBoolean() noindex?: boolean;
   @IsOptional() @IsNumber() @Min(0) price?: number;
   @IsOptional() @IsNumber() @Min(0) compareAtPrice?: number;
   @IsOptional() @IsInt() @Min(0) stock?: number;

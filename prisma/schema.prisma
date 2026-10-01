@@ -129,28 +129,33 @@ model Tenant {
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
-  subscription Subscription?
-  domains      Domain[]
-  products     Product[]
-  categories   Category[]
-  brands       Brand[]
-  orders       Order[]
-  customers    Customer[]
-  settings     StoreSettings?
-  integrations Integration[]
-  visits       StorefrontVisit[]
-  paymentSetting PaymentSetting?
-  paymentProviders PaymentProvider[]
-  reviews      Review[]
-  slides       Slide[]
-  pages        Page[]
-  members      TenantMember[]
-  shippingMethods ShippingMethod[]
-  coupons      Coupon[]
-  socialPosts    SocialPost[]
-  socialSnippets SocialSnippet[]
-  homeSections   HomeSection[]
+  subscription      Subscription?
+  domains           Domain[]
+  products          Product[]
+  categories        Category[]
+  brands            Brand[]
+  orders            Order[]
+  customers         Customer[]
+  settings          StoreSettings?
+  integrations      Integration[]
+  visits            StorefrontVisit[]
+  paymentSetting    PaymentSetting?
+  paymentProviders  PaymentProvider[]
+  reviews           Review[]
+  slides            Slide[]
+  pages             Page[]
+  members           TenantMember[]
+  shippingMethods   ShippingMethod[]
+  coupons           Coupon[]
+  socialPosts       SocialPost[]
+  socialSnippets    SocialSnippet[]
+  homeSections      HomeSection[]
   chatConversations ChatConversation[]
+  campaigns         Campaign[]
+  invoices          Invoice[]
+  redirects         Redirect[]
+  blogPosts         BlogPost[]
+  blogCategories    BlogCategory[]
 
   @@index([ownerId])
 }
@@ -210,14 +215,18 @@ enum SSLStatus {
 // ====================================
 
 model Brand {
-  id          String   @id @default(uuid())
-  tenantId    String
-  tenant      Tenant   @relation(fields: [tenantId], references: [id])
-  name        String
-  slug        String
-  logoUrl     String?
-  description String?
-  createdAt   DateTime @default(now())
+  id              String   @id @default(uuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id])
+  name            String
+  slug            String
+  logoUrl         String?
+  description     String?
+  // سئو (خالی = نام برند / توضیح)
+  metaTitle       String?
+  metaDescription String?
+  noindex         Boolean  @default(false)
+  createdAt       DateTime @default(now())
 
   products Product[]
 
@@ -226,20 +235,25 @@ model Brand {
 }
 
 model Category {
-  id          String     @id @default(uuid())
-  tenantId    String
-  tenant      Tenant     @relation(fields: [tenantId], references: [id])
-  name        String
-  slug        String
-  description String?
-  imageUrl    String?
-  parentId    String?
-  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id])
-  children    Category[] @relation("CategoryTree")
-  sortOrder   Int        @default(0)
-  createdAt   DateTime   @default(now())
+  id              String     @id @default(uuid())
+  tenantId        String
+  tenant          Tenant     @relation(fields: [tenantId], references: [id])
+  name            String
+  slug            String
+  description     String?
+  imageUrl        String?
+  parentId        String?
+  parent          Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children        Category[] @relation("CategoryTree")
+  sortOrder       Int        @default(0)
+  // سئو (خالی = قالب پیش‌فرض فروشگاه / نام دسته)
+  metaTitle       String?
+  metaDescription String?
+  focusKeyword    String?
+  noindex         Boolean    @default(false)
+  createdAt       DateTime   @default(now())
 
-  products Product[]
+  products     Product[]
   // بخش‌های سفارشی صفحه‌ی این دسته (صفحه‌سازِ دسته)
   homeSections HomeSection[]
 
@@ -264,11 +278,13 @@ model Product {
   description      String? // توضیح بلند (تب توضیحات)
   metaTitle        String? // عنوان سئو (خالی = عنوان محصول)
   metaDescription  String? // توضیحات سئو (خالی = توضیح کوتاه)
-  price          Decimal       @db.Decimal(12, 0)
-  compareAtPrice Decimal?      @db.Decimal(12, 0)
-  stock          Int           @default(0)
-  weight         Int? // گرم
-  status         ProductStatus @default(ACTIVE)
+  focusKeyword     String? // کلمه‌ی کلیدی اصلی (فقط برای امتیازدهی سئو در پنل)
+  noindex          Boolean       @default(false) // در گوگل ایندکس نشود + از sitemap حذف شود
+  price            Decimal       @db.Decimal(12, 0)
+  compareAtPrice   Decimal?      @db.Decimal(12, 0)
+  stock            Int           @default(0)
+  weight           Int? // گرم
+  status           ProductStatus @default(ACTIVE)
 
   // حذف نرم: محصولی که در سفارش‌ها استفاده شده نمی‌تواند فیزیکی حذف شود
   // (تاریخچه‌ی سفارش باید بماند)؛ به‌جای آن این فیلد پر می‌شود و محصول از
@@ -278,13 +294,13 @@ model Product {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  images     ProductImage[]
-  attributes ProductAttribute[]
-  orderItems OrderItem[]
-  reviews    Review[]
-  questions  ProductQuestion[]
-  wishlist   Wishlist[]
-  variants   ProductVariant[]
+  images      ProductImage[]
+  attributes  ProductAttribute[]
+  orderItems  OrderItem[]
+  reviews     Review[]
+  questions   ProductQuestion[]
+  wishlist    Wishlist[]
+  variants    ProductVariant[]
   stockNotifs StockNotification[]
 
   @@unique([tenantId, slug])
@@ -404,16 +420,16 @@ model Slide {
 }
 
 model Customer {
-  id           String   @id @default(uuid())
-  tenantId     String
-  tenant       Tenant   @relation(fields: [tenantId], references: [id])
-  fullName     String?
-  phone        String
-  email        String?
-  passwordHash String? // برای حساب مشتری (اختیاری؛ مشتری‌های ساخته‌شده در تسویه رمز ندارند)
-  address      Json?
-  loyaltyPoints Int     @default(0) // موجودی امتیاز باشگاه مشتریان
-  createdAt    DateTime @default(now())
+  id            String   @id @default(uuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id])
+  fullName      String?
+  phone         String
+  email         String?
+  passwordHash  String? // برای حساب مشتری (اختیاری؛ مشتری‌های ساخته‌شده در تسویه رمز ندارند)
+  address       Json?
+  loyaltyPoints Int      @default(0) // موجودی امتیاز باشگاه مشتریان
+  createdAt     DateTime @default(now())
 
   orders              Order[]
   reviews             Review[]
@@ -442,10 +458,10 @@ model Wishlist {
 
 // درخواست اطلاع‌رسانی هنگام موجود شدن محصول ناموجود
 model StockNotification {
-  id         String   @id @default(uuid())
+  id         String    @id @default(uuid())
   tenantId   String
   productId  String
-  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
   customerId String? // اگر کاربر وارد شده باشد
   email      String?
   phone      String?
@@ -472,42 +488,47 @@ model LoyaltyTransaction {
 }
 
 model Order {
-  id              String        @id @default(uuid())
-  tenantId        String
-  tenant          Tenant        @relation(fields: [tenantId], references: [id])
-  customerId      String
-  customer        Customer      @relation(fields: [customerId], references: [id])
-  orderNumber     Int           @default(autoincrement())
-  status          OrderStatus   @default(PENDING)
-  paymentStatus   PaymentStatus @default(PENDING)
-  totalAmount     Decimal       @db.Decimal(12, 0)
-  shippingAddress Json?
-  notes           String?
-  paymentGateway  String? // درگاهی که برای این سفارش استفاده شد
-  paymentAuthority String? // شناسه‌ی تراکنش درگاه (authority زرین‌پال)
-  paymentRefId    String? // کد رهگیری پس از پرداخت موفق
+  id                 String        @id @default(uuid())
+  tenantId           String
+  tenant             Tenant        @relation(fields: [tenantId], references: [id])
+  customerId         String
+  customer           Customer      @relation(fields: [customerId], references: [id])
+  orderNumber        Int           @default(autoincrement())
+  status             OrderStatus   @default(PENDING)
+  paymentStatus      PaymentStatus @default(PENDING)
+  totalAmount        Decimal       @db.Decimal(12, 0)
+  shippingAddress    Json?
+  notes              String?
+  paymentGateway     String? // درگاهی که برای این سفارش استفاده شد
+  paymentAuthority   String? // شناسه‌ی تراکنش درگاه (authority زرین‌پال)
+  paymentRefId       String? // کد رهگیری پس از پرداخت موفق
   // وضعیت ریز درگاه (برای درگاه‌های چندمرحله‌ای مثل ترب‌پی):
   // TOKEN_ISSUED → VERIFIED (W_FOR_SETTLE) → SETTLED | REVERTED | CANCELED
-  paymentState    String?
-  paymentSettledAt DateTime?
-  trackingCode    String? // کد رهگیری پست/مرسوله
-  stockApplied    Boolean       @default(false) // آیا موجودی برای این سفارش کسر شده؟
-  pointsUsed      Int           @default(0) // امتیاز خرج‌شده در این سفارش (تخفیف)
-  shippingMethodId String? // روش ارسال انتخاب‌شده (snapshot؛ بدون FK تا حذف روش مشکلی نسازد)
+  paymentState       String?
+  paymentSettledAt   DateTime?
+  trackingCode       String? // کد رهگیری پست/مرسوله
+  stockApplied       Boolean       @default(false) // آیا موجودی برای این سفارش کسر شده؟
+  pointsUsed         Int           @default(0) // امتیاز خرج‌شده در این سفارش (تخفیف)
+  shippingMethodId   String? // روش ارسال انتخاب‌شده (snapshot؛ بدون FK تا حذف روش مشکلی نسازد)
   shippingMethodName String? // نام روش ارسال در لحظه‌ی ثبت سفارش
-  shippingCost    Decimal       @default(0) @db.Decimal(12, 0) // هزینه‌ی ارسال
-  taxAmount       Decimal       @default(0) @db.Decimal(12, 0) // مالیات محاسبه‌شده
-  couponCode      String? // کد تخفیف اعمال‌شده (snapshot)
-  discountAmount  Decimal       @default(0) @db.Decimal(12, 0) // مبلغ تخفیف کوپن
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  shippingCost       Decimal       @default(0) @db.Decimal(12, 0) // هزینه‌ی ارسال
+  taxAmount          Decimal       @default(0) @db.Decimal(12, 0) // مالیات محاسبه‌شده
+  couponCode         String? // کد تخفیف اعمال‌شده (snapshot)
+  discountAmount     Decimal       @default(0) @db.Decimal(12, 0) // مبلغ تخفیف کوپن
+  // درخواست فاکتور رسمی (مشخصات اقتصادی خریدار) — از صفحه‌ی پرداخت یا بعد از خرید
+  invoiceRequest     Json?
+  invoiceRequestedAt DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 
-  items OrderItem[]
+  items    OrderItem[]
+  invoices Invoice[]
 
   @@index([tenantId])
   @@index([customerId])
   @@index([paymentAuthority])
   @@index([paymentGateway, paymentStatus])
+  @@index([tenantId, invoiceRequestedAt])
 }
 
 enum OrderStatus {
@@ -519,15 +540,18 @@ enum OrderStatus {
 }
 
 model OrderItem {
-  id          String  @id @default(uuid())
+  id          String   @id @default(uuid())
   orderId     String
-  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId   String
-  product     Product @relation(fields: [productId], references: [id])
+  product     Product  @relation(fields: [productId], references: [id])
   variantId   String? // تنوع انتخاب‌شده (در صورت وجود)
   variantName String? // برچسب تنوع در لحظه‌ی ثبت سفارش (snapshot)
   quantity    Int
-  unitPrice   Decimal @db.Decimal(12, 0)
+  unitPrice   Decimal  @db.Decimal(12, 0)
+  // قیمت واحد قبل از رویداد فروش (null = بدون رویداد). برای ستون تخفیف فاکتور.
+  listPrice   Decimal? @db.Decimal(12, 0)
+  campaignId  String? // رویداد اعمال‌شده (snapshot؛ بدون FK)
 
   @@index([orderId])
   @@index([productId])
@@ -538,51 +562,57 @@ model OrderItem {
 // ====================================
 
 model StoreSettings {
-  id              String   @id @default(uuid())
-  tenantId        String   @unique
-  tenant          Tenant   @relation(fields: [tenantId], references: [id])
-  phone           String?
-  address         String?
-  description     String?
-  instagram       String?
-  telegram        String?
-  whatsapp        String?
-  metaTitle       String?
-  metaDescription String?
-  announcement    String? // متن نوار اعلان بالای فروشگاه (خالی = مخفی)
+  id                     String   @id @default(uuid())
+  tenantId               String   @unique
+  tenant                 Tenant   @relation(fields: [tenantId], references: [id])
+  phone                  String?
+  address                String?
+  description            String?
+  instagram              String?
+  telegram               String?
+  whatsapp               String?
+  metaTitle              String?
+  metaDescription        String?
+  announcement           String? // متن نوار اعلان بالای فروشگاه (خالی = مخفی)
   googleSiteVerification String? // توکن تأیید Google Search Console (متا‌تگ)
-  enamadCode      String? // کد/اسنیپت نماد اعتماد الکترونیکی (اینماد) — خالی=مخفی
-  zarinpalCode    String? // کد/اسنیپت نماد زرین‌پال — خالی=مخفی
-  reviewsNeedApproval Boolean @default(false) // نظرات قبل از نمایش نیاز به تأیید مدیر دارند؟
-  loyaltyEnabled  Boolean  @default(false) // باشگاه مشتریان فعال است؟
-  loyaltyPercent  Int      @default(0) // درصد مبلغ سفارش که به امتیاز تبدیل می‌شود
-  taxPercent      Int      @default(0) // درصد مالیات بر ارزش افزوده روی جمع کالاها
-  chatEnabled     Boolean  @default(false) // چت پشتیبانی زنده روی استورفرانت نمایش داده شود؟
-  chatGreeting    String? // پیام خوشامد چت (خالی = متن پیش‌فرض)
+  enamadCode             String? // کد/اسنیپت نماد اعتماد الکترونیکی (اینماد) — خالی=مخفی
+  zarinpalCode           String? // کد/اسنیپت نماد زرین‌پال — خالی=مخفی
+  reviewsNeedApproval    Boolean  @default(false) // نظرات قبل از نمایش نیاز به تأیید مدیر دارند؟
+  loyaltyEnabled         Boolean  @default(false) // باشگاه مشتریان فعال است؟
+  loyaltyPercent         Int      @default(0) // درصد مبلغ سفارش که به امتیاز تبدیل می‌شود
+  taxPercent             Int      @default(0) // درصد مالیات بر ارزش افزوده روی جمع کالاها
+  chatEnabled            Boolean  @default(false) // چت پشتیبانی زنده روی استورفرانت نمایش داده شود؟
+  chatGreeting           String? // پیام خوشامد چت (خالی = متن پیش‌فرض)
   // اعلان پیامکی سفارش جدید به فروشنده — شماره‌ها را خود فروشنده تعیین می‌کند (حداکثر ۳)
-  orderSmsEnabled Boolean  @default(false)
-  orderSmsPhones  String[] @default([])
-  updatedAt       DateTime @updatedAt
+  orderSmsEnabled        Boolean  @default(false)
+  orderSmsPhones         String[] @default([])
+  // سئو: قالب‌های عنوان/توضیح، خطوط اضافه‌ی robots.txt (SeoSettings در seo.types.ts)
+  seoSettings            Json?
+  // کدهای رهگیری گوگل (GA4 / GTM / Google Ads) — فقط روی دامنه‌ی اختصاصی غیر .ir
+  trackingSettings       Json?
+  // مشخصات فروشنده برای فاکتور رسمی + تنظیمات صدور (InvoiceSettings)
+  invoiceSettings        Json?
+  updatedAt              DateTime @updatedAt
 }
 
 // کدهای تخفیف / کمپین هر فروشگاه
 model Coupon {
-  id               String   @id @default(uuid())
+  id               String    @id @default(uuid())
   tenantId         String
-  tenant           Tenant   @relation(fields: [tenantId], references: [id])
+  tenant           Tenant    @relation(fields: [tenantId], references: [id])
   code             String // کد تخفیف (بدون حساسیت به بزرگی/کوچکی؛ هنگام ذخیره uppercase می‌شود)
-  type             String   @default("PERCENT") // PERCENT (درصدی) | FIXED (مبلغ ثابت)
-  value            Decimal  @db.Decimal(12, 0) // برای PERCENT: ۰ تا ۱۰۰، برای FIXED: مبلغ تومان
-  minOrderAmount   Decimal? @db.Decimal(12, 0) // حداقل مبلغ سفارش برای فعال‌شدن
-  maxDiscount      Decimal? @db.Decimal(12, 0) // سقف تخفیف (برای نوع درصدی)
+  type             String    @default("PERCENT") // PERCENT (درصدی) | FIXED (مبلغ ثابت)
+  value            Decimal   @db.Decimal(12, 0) // برای PERCENT: ۰ تا ۱۰۰، برای FIXED: مبلغ تومان
+  minOrderAmount   Decimal?  @db.Decimal(12, 0) // حداقل مبلغ سفارش برای فعال‌شدن
+  maxDiscount      Decimal?  @db.Decimal(12, 0) // سقف تخفیف (برای نوع درصدی)
   usageLimit       Int? // حداکثر دفعات استفاده‌ی کل
-  usedCount        Int      @default(0) // تعداد استفاده‌ی تاکنون
+  usedCount        Int       @default(0) // تعداد استفاده‌ی تاکنون
   perCustomerLimit Int? // حداکثر دفعات استفاده برای هر مشتری
   startsAt         DateTime? // شروع اعتبار
   expiresAt        DateTime? // پایان اعتبار
-  isActive         Boolean  @default(true)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   redemptions CouponRedemption[]
 
@@ -623,16 +653,20 @@ model ShippingMethod {
 
 // صفحات محتوای فروشگاه (درباره ما، تماس، قوانین، سؤالات متداول، ...)
 model Page {
-  id          String   @id @default(uuid())
-  tenantId    String
-  tenant      Tenant   @relation(fields: [tenantId], references: [id])
-  slug        String // about, contact, terms, faq, ...
-  title       String
-  body        String // محتوای صفحه
-  isPublished Boolean  @default(true)
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              String   @id @default(uuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id])
+  slug            String // about, contact, terms, faq, ...
+  title           String
+  body            String // محتوای صفحه
+  metaTitle       String?
+  metaDescription String?
+  focusKeyword    String?
+  noindex         Boolean  @default(false)
+  isPublished     Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -682,16 +716,16 @@ model StorefrontVisit {
 // زرین‌پال همچنان در PaymentSetting است. credentials به‌صورت AES-256-GCM
 // رمز شده (common/utils/secret-box.ts) و هرگز به فرانت برنمی‌گردد.
 model PaymentProvider {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   tenantId    String
-  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  tenant      Tenant    @relation(fields: [tenantId], references: [id])
   provider    String // TOROBPAY | SNAPPPAY
-  enabled     Boolean  @default(false)
+  enabled     Boolean   @default(false)
   credentials String? // JSON رمزشده: {clientId, clientSecret, username, password}
   lastError   String? // آخرین خطای اتصال (برای نمایش در پنل)
   verifiedAt  DateTime? // آخرین باری که دریافت توکن موفق بود
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@unique([tenantId, provider])
   @@index([tenantId])
@@ -840,21 +874,21 @@ enum SocialSnippetKind {
 
 // یک بخش از صفحه‌ی اصلی (استوری، شگفت‌انگیز، بنر، برند، ...)
 model HomeSection {
-  id        String            @id @default(uuid())
-  tenantId  String
-  tenant    Tenant            @relation(fields: [tenantId], references: [id])
+  id         String            @id @default(uuid())
+  tenantId   String
+  tenant     Tenant            @relation(fields: [tenantId], references: [id])
   // null = صفحه‌ی اصلی؛ مقداردار = صفحه‌ی همان دسته‌بندی
   categoryId String?
-  category   Category?        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  type      HomeSectionType
-  title     String? // عنوان نمایشی بخش (اختیاری)
-  isActive  Boolean           @default(true)
-  sortOrder Int               @default(0)
+  category   Category?         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  type       HomeSectionType
+  title      String? // عنوان نمایشی بخش (اختیاری)
+  isActive   Boolean           @default(true)
+  sortOrder  Int               @default(0)
   // تنظیمات خاص هر نوع: AMAZING={endsAt,bg} | CATEGORY_BOXES={categorySlugs[]}
-  config    Json?
-  items     HomeSectionItem[]
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
+  config     Json?
+  items      HomeSectionItem[]
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
 
   @@index([tenantId])
   @@index([categoryId])
@@ -1034,4 +1068,194 @@ enum ChatSender {
   CUSTOMER
   SELLER
   SYSTEM
+}
+
+// ====================================
+// CAMPAIGNS (رویداد فروش — تخفیف خودکار بدون کد)
+// ====================================
+
+// قیمت در دیتابیس عوض نمی‌شود؛ PricingService هنگام خواندن اعمالش می‌کند.
+// با تمام شدن بازه، قیمت‌ها خودکار به حالت عادی برمی‌گردند.
+model Campaign {
+  id             String        @id @default(uuid())
+  tenantId       String
+  tenant         Tenant        @relation(fields: [tenantId], references: [id])
+  name           String // نام داخلی، مثلا «نوروز ۱۴۰۵»
+  label          String? // برچسب روی کارت محصول، مثلا «نوروزی»
+  scope          CampaignScope @default(ALL)
+  categoryIds    String[]      @default([]) // با زیردسته‌ها
+  brandIds       String[]      @default([])
+  productIds     String[]      @default([])
+  discountType   String        @default("PERCENT") // PERCENT | FIXED
+  value          Decimal       @db.Decimal(12, 0) // درصد ۱..۹۰ یا مبلغ تومان
+  maxDiscount    Decimal?      @db.Decimal(12, 0) // سقف تخفیف هر واحد (درصدی)
+  startsAt       DateTime
+  endsAt         DateTime
+  isActive       Boolean       @default(true)
+  skipDiscounted Boolean       @default(true) // کالایی که خودش compareAtPrice دارد شامل نشود
+  allowCoupons   Boolean       @default(true) // کد تخفیف روی این کالاها هم کار کند؟
+  showCountdown  Boolean       @default(true) // نوار شمارش معکوس بالای فروشگاه
+  bannerImageUrl String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, isActive, endsAt])
+}
+
+enum CampaignScope {
+  ALL
+  CATEGORIES
+  BRANDS
+  PRODUCTS
+}
+
+// ====================================
+// INVOICES (فاکتور رسمی)
+// ====================================
+
+// فاکتور غیررسمی ردیف ندارد و هر بار از روی سفارش ساخته می‌شود.
+// فاکتور رسمی بعد از صدور تغییر نمی‌کند: همه‌چیز snapshot است و اصلاح
+// یعنی ابطال + صدور فاکتور جایگزین.
+model Invoice {
+  id            String        @id @default(uuid())
+  tenantId      String
+  tenant        Tenant        @relation(fields: [tenantId], references: [id])
+  orderId       String
+  order         Order         @relation(fields: [orderId], references: [id])
+  number        Int // شماره‌ی ترتیبی فاکتور رسمی همین فروشگاه
+  status        InvoiceStatus @default(ISSUED)
+  seller        Json // مشخصات فروشنده در لحظه‌ی صدور
+  buyer         Json
+  items         Json
+  totals        Json
+  issuedAt      DateTime      @default(now())
+  issuedById    String?
+  issuedByEmail String?
+  impersonated  Boolean       @default(false) // در حالت جانشینی صادر شد؟
+  cancelledAt   DateTime?
+  cancelReason  String?
+  replacesId    String? // فاکتور ابطال‌شده‌ای که این جایگزینش است
+  accessKey     String        @unique // توکن تصادفی لینک دانلود مشتری
+  taxId         String? // شناسه‌ی مالیاتی (سامانه‌ی مودیان — آینده)
+  createdAt     DateTime      @default(now())
+
+  @@unique([tenantId, number])
+  @@index([tenantId, issuedAt])
+  @@index([orderId])
+}
+
+enum InvoiceStatus {
+  ISSUED
+  CANCELLED
+}
+
+// شمارنده‌ی اتمیک شماره‌ی فاکتور (UPDATE ... RETURNING داخل تراکنش صدور)
+model InvoiceCounter {
+  tenantId String @id
+  value    Int    @default(0)
+}
+
+// ====================================
+// SEO (ریدایرکت، 404، Web Vitals)
+// ====================================
+
+model Redirect {
+  id        String    @id @default(uuid())
+  tenantId  String
+  tenant    Tenant    @relation(fields: [tenantId], references: [id])
+  fromPath  String // نرمال‌شده: decode، بدون دامنه و اسلش انتهایی، با کوئری حذف‌شده
+  toPath    String // مسیر داخلی (/product/x) یا آدرس کامل
+  code      Int       @default(301)
+  source    String    @default("MANUAL") // MANUAL | AUTO_SLUG | AUTO_DELETE | IMPORT
+  hits      Int       @default(0)
+  lastHitAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([tenantId, fromPath])
+  @@index([tenantId])
+}
+
+// تجمیعی: هر مسیر ۴۰۴ یک ردیف با شمارنده
+model NotFoundLog {
+  tenantId  String
+  path      String
+  referrer  String?
+  hits      Int      @default(1)
+  firstSeen DateTime @default(now())
+  lastSeen  DateTime @default(now())
+  resolved  Boolean  @default(false) // برایش ریدایرکت ساخته شد / نادیده گرفته شد
+
+  @@id([tenantId, path])
+  @@index([tenantId, lastSeen])
+}
+
+// نمونه‌ی Core Web Vitals از بازدید واقعی (نمونه‌برداری‌شده، ۳۰ روز نگه‌داری)
+model WebVitalSample {
+  id        String   @id @default(uuid())
+  tenantId  String
+  metric    String // LCP | INP | CLS | FCP | TTFB
+  value     Float
+  pageType  String // home | product | category | blog | other
+  device    String   @default("mobile") // mobile | desktop
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+}
+
+// ====================================
+// BLOG (وبلاگ فروشگاه)
+// ====================================
+
+model BlogCategory {
+  id              String   @id @default(uuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id])
+  name            String
+  slug            String
+  description     String?
+  metaTitle       String?
+  metaDescription String?
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  posts BlogPost[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+}
+
+model BlogPost {
+  id              String         @id @default(uuid())
+  tenantId        String
+  tenant          Tenant         @relation(fields: [tenantId], references: [id])
+  categoryId      String?
+  category        BlogCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  title           String
+  slug            String
+  excerpt         String?
+  content         String         @default("") // Markdown
+  coverImageUrl   String?
+  authorName      String?
+  tags            String[]       @default([])
+  status          BlogPostStatus @default(DRAFT)
+  publishedAt     DateTime? // برای SCHEDULED = زمان انتشار آینده
+  metaTitle       String?
+  metaDescription String?
+  focusKeyword    String?
+  noindex         Boolean        @default(false)
+  views           Int            @default(0)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, status, publishedAt])
+  @@index([categoryId])
+}
+
+enum BlogPostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
 }

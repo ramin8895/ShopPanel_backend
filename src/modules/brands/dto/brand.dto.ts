@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsNotEmpty, MaxLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, IsNotEmpty, MaxLength } from 'class-validator';
 
 export class CreateBrandDto {
   @IsString()
@@ -17,6 +17,10 @@ export class CreateBrandDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @IsOptional() @IsString() @MaxLength(120) metaTitle?: string;
+  @IsOptional() @IsString() @MaxLength(320) metaDescription?: string;
+  @IsOptional() @IsBoolean() noindex?: boolean;
 }
 
 export class UpdateBrandDto {
@@ -24,4 +28,7 @@ export class UpdateBrandDto {
   @IsOptional() @IsString() slug?: string;
   @IsOptional() @IsString() logoUrl?: string;
   @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() @MaxLength(120) metaTitle?: string;
+  @IsOptional() @IsString() @MaxLength(320) metaDescription?: string;
+  @IsOptional() @IsBoolean() noindex?: boolean;
 }

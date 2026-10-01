@@ -18,6 +18,7 @@ import { StorefrontService } from './storefront.service';
 import { CustomerAuthService } from './customer-auth.service';
 import { PaymentsService } from '../payments/payments.service';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
+import { InvoicesService } from '../invoices/invoices.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { CreateQuestionDto } from './dto/create-question.dto';
@@ -51,6 +52,7 @@ export class StorefrontController {
     private readonly customerAuth: CustomerAuthService,
     private readonly payments: PaymentsService,
     private readonly torobpay: TorobPayService,
+    private readonly invoices: InvoicesService,
   ) {}
 
   private async tenantFromHost(host?: string): Promise<string> {
@@ -165,7 +167,7 @@ export class StorefrontController {
   @Get('info')
   async info(@Headers('x-store-host') host: string) {
     const tenantId = await this.tenantFromHost(host);
-    return this.storefront.getStoreInfo(tenantId);
+    return this.storefront.getStoreInfo(tenantId, host);
   }
 
   @Get('home')
@@ -241,6 +243,26 @@ export class StorefrontController {
     );
   }
 
+  /** رویدادهای فروش در حال اجرا (نوار شمارش معکوس) */
+  @Get('campaigns/active')
+  async activeCampaigns(@Headers('x-store-host') host: string) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.activeCampaigns(tenantId);
+  }
+
+  /** قیمت لحظه‌ای اقلام سبد (رویداد فروش / تغییر قیمت بعد از افزودن به سبد) */
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Post('cart/quote')
+  @HttpCode(200)
+  async quoteCart(
+    @Headers('x-store-host') host: string,
+    @Body()
+    body: { items?: { productId: string; variantId?: string | null; quantity?: number }[] },
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.storefront.quoteCart(tenantId, body?.items ?? []);
+  }
+
   @Get('products')
   async products(
     @Headers('x-store-host') host: string,
@@ -250,7 +272,8 @@ export class StorefrontController {
     @Query('minPrice') minPrice?: string,
     @Query('maxPrice') maxPrice?: string,
     @Query('inStock') inStock?: string,
-    @Query('sort') sort?: 'newest' | 'price_asc' | 'price_desc',
+    @Query('onSale') onSale?: string,
+    @Query('sort') sort?: 'newest' | 'price_asc' | 'price_desc' | 'discount',
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.storefront.listProducts(tenantId, {
@@ -260,6 +283,7 @@ export class StorefrontController {
       minPrice: minPrice ? Number(minPrice) : undefined,
       maxPrice: maxPrice ? Number(maxPrice) : undefined,
       inStock: inStock === 'true',
+      onSale: onSale === 'true',
       sort,
     });
   }
@@ -422,7 +446,27 @@ export class StorefrontController {
       dto.phone,
       dto.gateway,
     );
-    return { ...order, paymentUrl: pay?.paymentUrl ?? null };
+    // پرداخت در محل: سفارش همین حالا قطعی است → لینک فاکتور غیررسمی
+    return {
+      ...order,
+      paymentUrl: pay?.paymentUrl ?? null,
+      receiptUrl: pay?.paymentUrl ? null : this.invoices.receiptUrl(order.id),
+    };
+  }
+
+  /** درخواست فاکتور رسمی بعد از خرید (از حساب کاربری مشتری) */
+  @Throttle(WRITE_LIMIT)
+  @Post('orders/:id/invoice-request')
+  @HttpCode(200)
+  async invoiceRequest(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.invoices.requestAfterPurchase(tenantId, customerId, id, body);
   }
 
   // ───────────── پرداخت ─────────────
@@ -470,8 +514,8 @@ export class StorefrontController {
     });
     if (result.reason === 'out_of_stock') params.set('reason', result.reason);
     if (result.order.paymentRefId) params.set('ref', result.order.paymentRefId);
-    // شناسه‌ی سفارش (uuid غیرقابل‌حدس) تا صفحه‌ی نتیجه در حالت pending وضعیت را بپرسد
-    if (!result.ok) params.set('oid', result.order.id);
+    // شناسه‌ی سفارش (uuid غیرقابل‌حدس): وضعیت در حالت pending، مبلغ و لینک فاکتور
+    params.set('oid', result.order.id);
     res.redirect(303, `${base}/payment/result?${params.toString()}`);
   }
 
@@ -503,6 +547,8 @@ export class StorefrontController {
     const params = new URLSearchParams({
       order: String(result.order.orderNumber),
       status: result.ok ? 'ok' : 'failed',
+      // شناسه‌ی سفارش برای رویداد purchase (مبلغ) و لینک فاکتور در صفحه‌ی نتیجه
+      oid: result.order.id,
     });
     if (result.order.paymentRefId) params.set('ref', result.order.paymentRefId);
     res.redirect(`${base}/payment/result?${params.toString()}`);

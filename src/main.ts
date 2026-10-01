@@ -56,6 +56,13 @@ async function bootstrap() {
     immutable: true,
   });
 
+  // فونت فاکتورهای HTML (لینک عمومی فاکتور روی دامنه‌ی API باز می‌شود)
+  app.useStaticAssets(join(process.cwd(), 'assets', 'fonts'), {
+    prefix: '/api/public/fonts/',
+    maxAge: '365d',
+    immutable: true,
+  });
+
   const port = config.get<number>('port') ?? 4000;
   await app.listen(port);
   console.log(`🚀 Backend running on http://localhost:${port}/api`);

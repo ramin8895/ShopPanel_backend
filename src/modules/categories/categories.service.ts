@@ -1,13 +1,19 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SeoService } from '../seo/seo.service';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto';
 
 @Injectable()
 export class CategoriesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly seo: SeoService,
+  ) {}
 
-  create(dto: CreateCategoryDto) {
-    return this.prisma.scoped.category.create({ data: dto as any });
+  async create(dto: CreateCategoryDto) {
+    const cat = await this.prisma.scoped.category.create({ data: dto as any });
+    await this.seo.onPathLive(cat.tenantId, `/category/${cat.slug}`);
+    return cat;
   }
 
   /** لیست تخت همه دسته‌ها */
@@ -45,11 +51,16 @@ export class CategoriesService {
   }
 
   async update(id: string, dto: UpdateCategoryDto) {
-    await this.findOne(id);
-    return this.prisma.scoped.category.update({
+    const current = await this.findOne(id);
+    const cat = await this.prisma.scoped.category.update({
       where: { id },
       data: dto as any,
     });
+    // اسلاگ عوض شد → ریدایرکت ۳۰۱ از آدرس قبلی (لینک‌ها و رتبه‌ی گوگل حفظ می‌شود)
+    if (dto.slug && dto.slug !== current.slug) {
+      await this.seo.onSlugChange(current.tenantId, '/category', current.slug, cat.slug);
+    }
+    return cat;
   }
 
   async remove(id: string) {
