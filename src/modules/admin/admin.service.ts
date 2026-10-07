@@ -144,7 +144,12 @@ export class AdminService {
   }
 
   /** لیست همه‌ی فروشگاه‌ها با جزئیات و آمار */
-  async listStores(params: { search?: string; status?: string }) {
+  async listStores(params: {
+    search?: string;
+    status?: string;
+    /** active | trial | expiring | expired | none */
+    subscription?: string;
+  }) {
     const where: any = {};
     if (params.status && VALID_STATUS.includes(params.status as TenantStatus)) {
       where.status = params.status;
@@ -153,6 +158,9 @@ export class AdminService {
       where.OR = [
         { name: { contains: params.search, mode: 'insensitive' } },
         { subdomain: { contains: params.search, mode: 'insensitive' } },
+        { owner: { phone: { contains: params.search } } },
+        { owner: { email: { contains: params.search, mode: 'insensitive' } } },
+        { owner: { fullName: { contains: params.search, mode: 'insensitive' } } },
       ];
     }
 
@@ -166,9 +174,11 @@ export class AdminService {
         status: true,
         createdAt: true,
         owner: { select: { email: true, fullName: true, phone: true } },
+        logoUrl: true,
         subscription: {
           select: {
             status: true,
+            isTrial: true,
             expiresAt: true,
             plan: { select: { name: true } },
           },
@@ -188,7 +198,8 @@ export class AdminService {
     );
 
     const now = new Date();
-    return tenants.map((t) => ({
+    const week = new Date(now.getTime() + 7 * 86_400_000);
+    const rows = tenants.map((t) => ({
       ...t,
       revenue: revMap.get(t.id) ?? 0,
       subscriptionActive: t.subscription
@@ -196,6 +207,24 @@ export class AdminService {
           new Date(t.subscription.expiresAt) > now
         : false,
     }));
+
+    // فیلتر اشتراک بعد از کوئری (تعداد فروشگاه‌ها کم است و منطقش ترکیبی است)
+    switch (params.subscription) {
+      case 'active':
+        return rows.filter((r) => r.subscriptionActive && !r.subscription?.isTrial);
+      case 'trial':
+        return rows.filter((r) => r.subscriptionActive && r.subscription?.isTrial);
+      case 'expiring':
+        return rows.filter(
+          (r) => r.subscriptionActive && new Date(r.subscription!.expiresAt) <= week,
+        );
+      case 'expired':
+        return rows.filter((r) => r.subscription && !r.subscriptionActive);
+      case 'none':
+        return rows.filter((r) => !r.subscription);
+      default:
+        return rows;
+    }
   }
 
   /** جزئیات کامل یک فروشگاه */
@@ -323,18 +352,6 @@ export class AdminService {
       name: tenant.name,
     }, id);
     return updated;
-  }
-
-  /** اعطای/تمدید دستی اشتراک توسط ادمین */
-  async grantSubscription(id: string, months: number, actor?: AuthUser) {
-    const tenant = await this.prisma.tenant.findUnique({ where: { id } });
-    if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
-    const sub = await this.subscriptions.grantMonths(id, months);
-    await this.logAction(actor, 'subscription.grant', id, {
-      name: tenant.name,
-      months,
-    }, id);
-    return { expiresAt: sub.expiresAt, status: sub.status };
   }
 
   // ───────────── درگاه پرداختِ پلتفرم (برای خرید اشتراک) ─────────────

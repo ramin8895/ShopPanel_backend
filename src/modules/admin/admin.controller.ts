@@ -31,12 +31,6 @@ class SetStatusDto {
   status: 'ACTIVE' | 'SUSPENDED' | 'PENDING';
 }
 
-class GrantSubscriptionDto {
-  @IsInt()
-  @IsIn([1, 3, 6, 12])
-  months: number;
-}
-
 class UpdatePlatformPaymentDto {
   @IsOptional() @IsString() gateway?: string;
   @IsOptional() @IsString() merchantId?: string;
@@ -80,8 +74,9 @@ export class AdminController {
   stores(
     @Query('search') search?: string,
     @Query('status') status?: string,
+    @Query('subscription') subscription?: string,
   ) {
-    return this.admin.listStores({ search, status });
+    return this.admin.listStores({ search, status, subscription });
   }
 
   @Get('stores/:id')
@@ -104,14 +99,8 @@ export class AdminController {
     return this.admin.impersonate(id, user);
   }
 
-  @Post('stores/:id/subscription')
-  grantSubscription(
-    @Param('id') id: string,
-    @Body() dto: GrantSubscriptionDto,
-    @CurrentUser() user: AuthUser,
-  ) {
-    return this.admin.grantSubscription(id, dto.months, user);
-  }
+  // تمدید اشتراک (POST stores/:id/subscription) به AdminStoresController منتقل شد
+  // تا پرداخت دستی و یادداشت را هم بپذیرد.
 
   // ───────────── درگاه پرداختِ پلتفرم ─────────────
 

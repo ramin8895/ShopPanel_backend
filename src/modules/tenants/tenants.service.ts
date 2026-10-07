@@ -9,7 +9,7 @@ import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { CreateTenantDto, UpdateTenantDto } from './dto/tenant.dto';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
 
-const RESERVED_SUBDOMAINS = new Set([
+export const RESERVED_SUBDOMAINS = new Set([
   'www',
   'api',
   'admin',

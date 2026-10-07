@@ -42,7 +42,7 @@ export class SubscriptionsService {
   }
 
   /** پلن پلتفرم برای اشتراک پنل را تضمین می‌کند (lazy upsert) */
-  private async ensurePlanId(): Promise<string> {
+  async ensurePlanId(): Promise<string> {
     const plan = await this.prisma.plan.upsert({
       where: { slug: 'panel' },
       update: {},
