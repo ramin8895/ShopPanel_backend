@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PlanAccessService } from '../plans/plan-access.service';
 
 @Injectable()
 export class LoyaltyService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: PlanAccessService,
+  ) {}
 
   /**
    * در صورت فعال‌بودن باشگاه مشتریان، برای یک سفارش امتیاز کسب می‌کند.
@@ -20,6 +24,7 @@ export class LoyaltyService {
       select: { loyaltyEnabled: true, loyaltyPercent: true },
     });
     if (!settings?.loyaltyEnabled || settings.loyaltyPercent <= 0) return;
+    if (!(await this.access.has(order.tenantId, 'LOYALTY'))) return;
 
     const already = await this.prisma.loyaltyTransaction.findFirst({
       where: { orderId: order.id, points: { gt: 0 } },

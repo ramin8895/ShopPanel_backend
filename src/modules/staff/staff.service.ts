@@ -6,12 +6,14 @@ import {
 import * as bcrypt from 'bcrypt';
 import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PlanAccessService } from '../plans/plan-access.service';
 
 @Injectable()
 export class StaffService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cls: ClsService,
+    private readonly access: PlanAccessService,
   ) {}
 
   private tenantId() {
@@ -51,6 +53,13 @@ export class StaffService {
   }) {
     const tenantId = this.tenantId();
     const email = dto.email.toLowerCase().trim();
+
+    // سقف کاربر پنل طبق پلن (مالک هم یک کاربر حساب می‌شود)
+    const maxUsers = (await this.access.get(tenantId)).limits.users;
+    if (maxUsers != null) {
+      const members = await this.prisma.tenantMember.count({ where: { tenantId } });
+      if (members + 1 >= maxUsers) throw PlanAccessService.limitError('users', maxUsers);
+    }
 
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },

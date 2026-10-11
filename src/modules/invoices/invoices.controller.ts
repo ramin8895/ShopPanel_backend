@@ -25,6 +25,7 @@ import {
   ReissueInvoiceDto,
 } from './dto/invoice.dto';
 
+import { RequiresFeature } from '../../common/decorators/requires-feature.decorator';
 const actorOf = (u: AuthUser) => ({
   userId: u.userId,
   email: u.impersonatorEmail ? `${u.impersonatorEmail} (جانشینی)` : u.email,
@@ -68,10 +69,13 @@ export class InvoicesController {
   }
 
   /** ثبت/اصلاح مشخصات خریدار توسط فروشنده (بدون صدور) */
+  @RequiresFeature('FORMAL_INVOICE')
   @Patch('order/:orderId/request')
   setRequest(@Param('orderId') orderId: string, @Body() dto: InvoiceBuyerDto) {
     return this.invoices.sellerSetRequest(orderId, dto);
   }
+
+  @RequiresFeature('FORMAL_INVOICE')
 
   @Post('order/:orderId/issue')
   @HttpCode(200)
@@ -93,6 +97,7 @@ export class InvoicesController {
   }
 
   @NoImpersonation()
+  @RequiresFeature('FORMAL_INVOICE')
   @Post(':id/reissue')
   @HttpCode(200)
   reissue(

@@ -18,6 +18,7 @@ import {
   toSellerMessage,
 } from './support-chat.mappers';
 import { SseMessage } from './sse';
+import { PlanAccessService } from '../plans/plan-access.service';
 import { ListConversationsDto, StartChatDto } from './dto/chat.dto';
 
 /** هویت مشتری در یک درخواست استورفرانت */
@@ -41,6 +42,7 @@ export class SupportChatService {
   constructor(
     private readonly repo: SupportChatRepository,
     private readonly events: ChatEventsService,
+    private readonly access: PlanAccessService,
   ) {}
 
   // ═══════════════════════════ سمت مشتری ═══════════════════════════
@@ -50,8 +52,9 @@ export class SupportChatService {
       this.repo.findChatSettings(tenantId),
       this.repo.findTenantName(tenantId),
     ]);
+    const allowed = await this.access.has(tenantId, 'LIVE_CHAT');
     return {
-      enabled: settings?.chatEnabled ?? false,
+      enabled: allowed && (settings?.chatEnabled ?? false),
       greeting: settings?.chatGreeting || null,
       online: this.events.isSellerOnline(tenantId),
       storeName: tenant?.name ?? '',
@@ -190,10 +193,12 @@ export class SupportChatService {
     };
   }
 
-  updateSettings(
+  async updateSettings(
     tenantId: string,
     dto: { chatEnabled?: boolean; chatGreeting?: string | null },
   ) {
+    // روشن کردن چت طبق پلن (خاموش کردن همیشه مجاز است)
+    if (dto.chatEnabled === true) await this.access.assert(tenantId, 'LIVE_CHAT');
     const data: { chatEnabled?: boolean; chatGreeting?: string | null } = {};
     if (dto.chatEnabled !== undefined) data.chatEnabled = dto.chatEnabled;
     if (dto.chatGreeting !== undefined) {
@@ -396,7 +401,7 @@ export class SupportChatService {
 
   private async assertEnabled(tenantId: string) {
     const s = await this.repo.findChatSettings(tenantId);
-    if (!s?.chatEnabled) {
+    if (!s?.chatEnabled || !(await this.access.has(tenantId, 'LIVE_CHAT'))) {
       throw new ForbiddenException('چت پشتیبانی این فروشگاه فعال نیست');
     }
   }

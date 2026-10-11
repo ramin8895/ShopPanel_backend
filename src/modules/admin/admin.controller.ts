@@ -75,8 +75,9 @@ export class AdminController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('subscription') subscription?: string,
+    @Query('plan') plan?: string,
   ) {
-    return this.admin.listStores({ search, status, subscription });
+    return this.admin.listStores({ search, status, subscription, plan });
   }
 
   @Get('stores/:id')

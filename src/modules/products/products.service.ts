@@ -1,5 +1,4 @@
 import {
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -7,6 +6,7 @@ import { ClsService } from 'nestjs-cls';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SeoService } from '../seo/seo.service';
+import { PlanAccessService } from '../plans/plan-access.service';
 import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
 
 @Injectable()
@@ -15,6 +15,7 @@ export class ProductsService {
     private readonly prisma: PrismaService,
     private readonly cls: ClsService,
     private readonly seo: SeoService,
+    private readonly access: PlanAccessService,
   ) {}
 
   // از this.prisma.scoped استفاده می‌کنیم تا tenantId خودکار اعمال شود.
@@ -22,21 +23,13 @@ export class ProductsService {
   /** سقف تعداد محصول طبق پلن اشتراک را بررسی می‌کند (null = نامحدود). */
   private async assertWithinProductLimit() {
     const tenantId = this.cls.get<string>('tenantId');
-    const sub = await this.prisma.subscription.findUnique({
-      where: { tenantId },
-      select: { plan: { select: { productLimit: true } } },
-    });
-    const limit = sub?.plan?.productLimit ?? null;
+    const limit = (await this.access.get(tenantId)).limits.products;
     if (limit == null) return; // نامحدود
     // محصولات حذف‌شده در سقف پلن حساب نمی‌شوند
     const count = await this.prisma.scoped.product.count({
       where: { deletedAt: null },
     });
-    if (count >= limit) {
-      throw new ForbiddenException(
-        `به سقف ${limit} محصولِ پلن خود رسیده‌اید. برای محصول بیشتر، پلن را ارتقا دهید.`,
-      );
-    }
+    if (count >= limit) throw PlanAccessService.limitError('products', limit);
   }
 
   /** نگاشت آرایه‌ی variant ورودی به ساختار nested create پریزما */

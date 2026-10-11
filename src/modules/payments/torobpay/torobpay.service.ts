@@ -5,6 +5,7 @@ import { createHash } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { LoyaltyService } from '../../loyalty/loyalty.service';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { PlanAccessService } from '../../plans/plan-access.service';
 import { openSecret, sealSecret } from '../../../common/utils/secret-box';
 import { applyStock, OutOfStockError } from '../../../common/utils/stock';
 import {
@@ -71,6 +72,7 @@ export class TorobPayService {
     private readonly config: ConfigService,
     private readonly loyalty: LoyaltyService,
     private readonly notifications: NotificationsService,
+    private readonly access: PlanAccessService,
   ) {
     this.client = new TorobPayClient(
       config.get<string>('TOROBPAY_BASE_URL') || 'https://cpg.torobpay.com',
@@ -204,9 +206,15 @@ export class TorobPayService {
   }
 
   /** آیا فروشنده ترب‌پی را فعال و پیکربندی کرده؟ */
+  /**
+   * ترب‌پی برای خرید جدید فعال است؟ (تنظیم فروشنده + پلن).
+   * سفارش‌های قبلی (settle/لغو/بازپرداخت و cron تطبیق) به این وابسته نیستند و
+   * با پایین آمدن پلن هم کامل می‌شوند.
+   */
   async isEnabled(tenantId: string) {
     const p = await this.provider(tenantId);
-    return !!(p?.enabled && p.credentials);
+    if (!(p?.enabled && p.credentials)) return false;
+    return this.access.has(tenantId, 'TOROBPAY');
   }
 
   // ─────────────────────────── توکن ───────────────────────────

@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { ClsService } from 'nestjs-cls';
 import { Prisma } from '@prisma/client';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { PlanAccessService } from '../plans/plan-access.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   absoluteAssetUrl,
@@ -58,19 +59,30 @@ export class InvoicesService {
     private readonly config: ConfigService,
     private readonly cls: ClsService,
     private readonly pdf: PdfRendererService,
+    private readonly access: PlanAccessService,
   ) {}
 
   // ───────────── تنظیمات ─────────────
 
+  /**
+   * تنظیمات فاکتور. اگر پلن فاکتور رسمی ندارد، formalEnabled مؤثر false است
+   * (چک‌اوت گزینه را نشان نمی‌دهد و درخواست بعد از خرید رد می‌شود)؛ فاکتورهای
+   * رسمی قبلاً صادرشده همچنان باز می‌شوند.
+   */
   async getSettings(tenantId: string): Promise<InvoiceSettings> {
     const s = await this.prisma.storeSettings.findUnique({
       where: { tenantId },
       select: { invoiceSettings: true },
     });
-    return readInvoiceSettings(s?.invoiceSettings);
+    const out = readInvoiceSettings(s?.invoiceSettings);
+    if (out.formalEnabled && !(await this.access.has(tenantId, 'FORMAL_INVOICE'))) {
+      out.formalEnabled = false;
+    }
+    return out;
   }
 
   async saveSettings(tenantId: string, input: Partial<InvoiceSettings>) {
+    if (input.formalEnabled === true) await this.access.assert(tenantId, 'FORMAL_INVOICE');
     const current = await this.getSettings(tenantId);
     const next: InvoiceSettings = { ...current, ...input };
     next.legalName = (next.legalName ?? '').trim();

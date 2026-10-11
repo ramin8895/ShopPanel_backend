@@ -149,6 +149,8 @@ export class AdminService {
     status?: string;
     /** active | trial | expiring | expired | none */
     subscription?: string;
+    /** start | growth | pro | panel (پلن قدیمی) */
+    plan?: string;
   }) {
     const where: any = {};
     if (params.status && VALID_STATUS.includes(params.status as TenantStatus)) {
@@ -180,7 +182,7 @@ export class AdminService {
             status: true,
             isTrial: true,
             expiresAt: true,
-            plan: { select: { name: true } },
+            plan: { select: { name: true, slug: true } },
           },
         },
         _count: { select: { products: true, orders: true, customers: true } },
@@ -208,8 +210,17 @@ export class AdminService {
         : false,
     }));
 
-    // فیلتر اشتراک بعد از کوئری (تعداد فروشگاه‌ها کم است و منطقش ترکیبی است)
-    switch (params.subscription) {
+    // فیلتر پلن
+    const byPlan = params.plan
+      ? rows.filter((r) => (r.subscription?.plan?.slug ?? null) === params.plan)
+      : rows;
+    return this.filterBySubscription(byPlan, params.subscription, week);
+  }
+
+  private filterBySubscription<
+    T extends { subscriptionActive: boolean; subscription: { isTrial: boolean; expiresAt: Date } | null },
+  >(rows: T[], filter: string | undefined, week: Date): T[] {
+    switch (filter) {
       case 'active':
         return rows.filter((r) => r.subscriptionActive && !r.subscription?.isTrial);
       case 'trial':
@@ -244,7 +255,7 @@ export class AdminService {
             status: true,
             startedAt: true,
             expiresAt: true,
-            plan: { select: { name: true } },
+            plan: { select: { name: true, slug: true } },
           },
         },
         domains: { select: { domain: true, status: true } },

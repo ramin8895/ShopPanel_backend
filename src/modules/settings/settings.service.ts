@@ -5,6 +5,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PlanAccessService } from '../plans/plan-access.service';
 import { ClsService } from 'nestjs-cls';
 import { SmsService } from '../sms/sms.service';
 
@@ -33,6 +34,7 @@ export class SettingsService {
     private readonly prisma: PrismaService,
     private readonly cls: ClsService,
     private readonly sms: SmsService,
+    private readonly access: PlanAccessService,
   ) {}
 
   /**
@@ -55,6 +57,11 @@ export class SettingsService {
     const tenantId = this.cls.get<string>('tenantId');
     // نام نمایشی روی Tenant ذخیره می‌شود؛ بقیه روی StoreSettings
     const { name, ...settings } = data;
+
+    // باشگاه مشتریان طبق پلن (خاموش کردن همیشه مجاز است)
+    if (settings.loyaltyEnabled === true) {
+      await this.access.assert(tenantId, 'LOYALTY');
+    }
 
     if (settings.orderSmsPhones !== undefined) {
       settings.orderSmsPhones = this.cleanPhones(settings.orderSmsPhones);

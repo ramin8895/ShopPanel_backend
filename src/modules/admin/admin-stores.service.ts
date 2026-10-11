@@ -12,6 +12,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SmsService } from '../sms/sms.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { PlanAccessService } from '../plans/plan-access.service';
+import { TRIAL_PLAN_SLUG, PlanSlug } from '../plans/plans.config';
 import { RESERVED_SUBDOMAINS } from '../tenants/tenants.service';
 import { normalizeIranMobile } from '../settings/settings.service';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
@@ -95,6 +97,7 @@ export class AdminStoresService {
     private readonly sms: SmsService,
     private readonly subscriptions: SubscriptionsService,
     private readonly config: ConfigService,
+    private readonly access: PlanAccessService,
   ) {}
 
   // ───────────── کمکی‌ها ─────────────
@@ -302,8 +305,10 @@ export class AdminStoresService {
     }
 
     // پلن پایه‌ی اشتراک (idempotent) — بیرون از تراکنش
+    const planSlug: PlanSlug =
+      dto.subscription.plan ?? (dto.subscription.mode === 'trial' ? TRIAL_PLAN_SLUG : 'start');
     const planId =
-      dto.subscription.mode === 'none' ? null : await this.subscriptions.ensurePlanId();
+      dto.subscription.mode === 'none' ? null : await this.subscriptions.ensurePlanId(planSlug);
 
     const result = await this.prisma.$transaction(async (tx) => {
       // ۱) مالک
@@ -424,6 +429,7 @@ export class AdminStoresService {
       ownerEmail: owner.email,
       newOwner: ownerPlan.kind === 'new',
       subscription: dto.subscription.mode,
+      plan: dto.subscription.mode === 'none' ? null : planSlug,
       months: dto.subscription.months ?? null,
       paidAmount: dto.subscription.paidAmount ?? 0,
     });
@@ -484,7 +490,13 @@ export class AdminStoresService {
         paymentSetting: true,
         shippingMethods: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
         subscription: {
-          select: { status: true, isTrial: true, startedAt: true, expiresAt: true },
+          select: {
+            status: true,
+            isTrial: true,
+            startedAt: true,
+            expiresAt: true,
+            plan: { select: { slug: true, name: true, productLimit: true, customDomainAllowed: true } },
+          },
         },
         domains: { select: { domain: true, status: true, sslStatus: true } },
         _count: { select: { products: true, pages: true, categories: true } },
@@ -555,7 +567,19 @@ export class AdminStoresService {
         cost: Number(m.cost),
         freeAbove: m.freeAbove == null ? null : Number(m.freeAbove),
       })),
-      subscription: sub ? { ...sub, active: subActive } : null,
+      subscription: sub
+        ? {
+            status: sub.status,
+            isTrial: sub.isTrial,
+            startedAt: sub.startedAt,
+            expiresAt: sub.expiresAt,
+            active: subActive,
+            planSlug: sub.plan?.slug ?? null,
+            planName: sub.plan?.name ?? null,
+          }
+        : null,
+      // امکانات و سقف‌های پلن فعلی (برای نمایش در پنل ادمین)
+      plan: await this.planSummary(id, sub?.plan ?? null, tenant._count.products),
       domains: tenant.domains,
       counts: { ...tenant._count, activeProducts },
       readiness: { score, items: readiness },
@@ -729,12 +753,37 @@ export class AdminStoresService {
     return { ok: true };
   }
 
+  /** خلاصه‌ی پلن برای پنل ادمین: امکانات، سقف‌ها و مصرف */
+  private async planSummary(
+    tenantId: string,
+    plan: { slug: string; name: string; productLimit: number | null; customDomainAllowed: boolean } | null,
+    productCount: number,
+  ) {
+    const a = this.access.resolve(plan);
+    const [products, members] = await Promise.all([
+      this.prisma.product.count({ where: { tenantId, deletedAt: null } }),
+      this.prisma.tenantMember.count({ where: { tenantId } }),
+    ]);
+    return {
+      slug: a.slug,
+      name: a.name,
+      legacy: a.legacy,
+      features: a.features,
+      limits: a.limits,
+      usage: { products, users: members + 1, productsIncludingDeleted: productCount },
+    };
+  }
+
   // ───────────── اشتراک ─────────────
 
   /** تمدید n ماهه + ثبت اختیاری پرداخت دستی (خارج از درگاه) */
   async grantSubscription(id: string, dto: GrantSubscriptionDto, actor: AuthUser) {
     const tenant = await this.getTenantOr404(id);
-    const sub = await this.subscriptions.grantMonths(id, dto.months);
+    const before = await this.prisma.subscription.findUnique({
+      where: { tenantId: id },
+      select: { expiresAt: true, plan: { select: { slug: true } } },
+    });
+    const sub = await this.subscriptions.grantPlan(id, dto.plan ?? null, dto.months);
     const paid = Math.round(dto.paidAmount ?? 0);
     if (paid > 0) {
       await this.prisma.payment.create({
@@ -750,50 +799,60 @@ export class AdminStoresService {
     await this.log(actor, 'subscription.grant', id, {
       name: tenant.name,
       months: dto.months,
+      plan: dto.plan ?? before?.plan?.slug ?? null,
+      fromPlan: before?.plan?.slug ?? null,
+      fromExpiresAt: before?.expiresAt ?? null,
+      toExpiresAt: sub.expiresAt,
       paidAmount: paid,
       note: dto.note?.trim() || undefined,
     });
-    return { expiresAt: sub.expiresAt, status: sub.status };
+    return { expiresAt: sub.expiresAt, status: sub.status, plan: dto.plan ?? before?.plan?.slug ?? null };
   }
 
   /** تنظیم دقیق تاریخ انقضا / وضعیت اشتراک */
   async updateSubscription(id: string, dto: UpdateSubscriptionDto, actor: AuthUser) {
     const tenant = await this.getTenantOr404(id);
-    const existing = await this.prisma.subscription.findUnique({ where: { tenantId: id } });
+    const existing = await this.prisma.subscription.findUnique({
+      where: { tenantId: id },
+      include: { plan: { select: { slug: true } } },
+    });
+    const planId = dto.plan ? await this.subscriptions.ensurePlanId(dto.plan) : undefined;
 
     if (!existing) {
       if (!dto.expiresAt) {
         throw new BadRequestException('این فروشگاه اشتراک ندارد؛ تاریخ انقضا را مشخص کنید');
       }
-      const planId = await this.subscriptions.ensurePlanId();
       const created = await this.prisma.subscription.create({
         data: {
           tenantId: id,
-          planId,
+          planId: planId ?? (await this.subscriptions.ensurePlanId('start')),
           status: dto.status ?? 'ACTIVE',
           isTrial: false,
           expiresAt: new Date(dto.expiresAt),
         },
       });
+      this.access.invalidate(id);
       await this.log(actor, 'subscription.set', id, {
         name: tenant.name,
         expiresAt: created.expiresAt,
         status: created.status,
+        plan: dto.plan ?? 'start',
       });
       return created;
     }
-
     const updated = await this.prisma.subscription.update({
       where: { tenantId: id },
       data: {
         ...(dto.expiresAt ? { expiresAt: new Date(dto.expiresAt) } : {}),
         ...(dto.status ? { status: dto.status } : {}),
+        ...(planId ? { planId } : {}),
       },
     });
+    this.access.invalidate(id);
     await this.log(actor, 'subscription.set', id, {
       name: tenant.name,
-      from: { expiresAt: existing.expiresAt, status: existing.status },
-      to: { expiresAt: updated.expiresAt, status: updated.status },
+      from: { expiresAt: existing.expiresAt, status: existing.status, plan: existing.plan?.slug ?? null },
+      to: { expiresAt: updated.expiresAt, status: updated.status, plan: dto.plan ?? existing.plan?.slug ?? null },
     });
     return updated;
   }

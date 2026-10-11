@@ -28,6 +28,7 @@ import {
   Min,
 } from 'class-validator';
 
+import { RequiresFeature } from '../../common/decorators/requires-feature.decorator';
 class UpdateSettingsDto {
   // نام نمایشی فروشگاه؛ روی Tenant ذخیره می‌شود نه StoreSettings
   @IsOptional() @IsString() @Length(2, 60) name?: string;
@@ -128,12 +129,14 @@ export class SettingsController {
 
   @UseGuards(TenantOwnershipGuard)
   @NoImpersonation()
+  @RequiresFeature('TOROBPAY')
   @Patch('settings/payment/torobpay')
   updateTorobPay(@Body() dto: UpdateTorobPayDto) {
     return this.torobpay.saveSettings(this.cls.get<string>('tenantId'), dto);
   }
 
   @UseGuards(TenantOwnershipGuard)
+  @RequiresFeature('TOROBPAY')
   @Post('settings/payment/torobpay/test')
   @HttpCode(200)
   testTorobPay() {

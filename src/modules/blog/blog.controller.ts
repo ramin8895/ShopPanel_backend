@@ -13,6 +13,7 @@ import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard
 import { BlogService } from './blog.service';
 import { BlogCategoryDto, BlogPostDto, UpdateBlogPostDto } from './dto/blog.dto';
 
+import { RequiresFeature } from '../../common/decorators/requires-feature.decorator';
 /** وبلاگ فروشگاه — پنل */
 @UseGuards(TenantOwnershipGuard)
 @Controller('blog')
@@ -29,10 +30,14 @@ export class BlogController {
     return this.blog.getPost(id);
   }
 
+  @RequiresFeature('BLOG')
+
   @Post('posts')
   create(@Body() dto: BlogPostDto) {
     return this.blog.createPost(dto);
   }
+
+  @RequiresFeature('BLOG')
 
   @Patch('posts/:id')
   update(@Param('id') id: string, @Body() dto: UpdateBlogPostDto) {
@@ -49,10 +54,14 @@ export class BlogController {
     return this.blog.listCategories();
   }
 
+  @RequiresFeature('BLOG')
+
   @Post('categories')
   createCategory(@Body() dto: BlogCategoryDto) {
     return this.blog.saveCategory(dto);
   }
+
+  @RequiresFeature('BLOG')
 
   @Patch('categories/:id')
   updateCategory(@Param('id') id: string, @Body() dto: BlogCategoryDto) {

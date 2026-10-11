@@ -20,6 +20,7 @@ import {
 } from './torob-catalog.service';
 import { TorobTokenError, verifyTorobToken } from './torob-jwt';
 
+import { PlanAccessService } from '../plans/plan-access.service';
 const PAGE_SIZE = 100;
 const SORTS: TorobSort[] = ['date_added_desc', 'date_updated_desc', 'product_id_desc'];
 
@@ -42,6 +43,7 @@ export class TorobApiController {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly catalog: TorobCatalogService,
+    private readonly access: PlanAccessService,
   ) {}
 
   @Post('products')
@@ -77,6 +79,10 @@ export class TorobApiController {
     });
     if (integration?.status === 'DISCONNECTED') {
       return res.status(403).json({ error: 'torob integration is disabled by the shop' });
+    }
+    // اتصال ترب از پلن رشد به بالا
+    if (!(await this.access.has(tenantId, 'TOROB'))) {
+      return res.status(403).json({ error: 'torob integration is not included in the shop plan' });
     }
 
     // ۳) اعتبارسنجی بدنه — طبق مستندات هیچ مقدار پیش‌فرضی نمی‌گذاریم

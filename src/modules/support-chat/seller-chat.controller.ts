@@ -30,6 +30,7 @@ import {
 } from './dto/chat.dto';
 import { openSseStream } from './sse';
 
+import { RequiresFeature } from '../../common/decorators/requires-feature.decorator';
 const SIGNAL_LIMIT = { default: { limit: 40, ttl: 60_000 } };
 
 /**
@@ -80,6 +81,8 @@ export class SellerChatController {
   ) {
     return this.chat.sellerMessages(this.tenantId, id, q);
   }
+
+  @RequiresFeature('LIVE_CHAT')
 
   @Post('conversations/:id/messages')
   send(

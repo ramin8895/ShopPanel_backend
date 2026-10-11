@@ -1,32 +1,57 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../prisma/prisma.service';
-import {
-  SUBSCRIPTION_PACKAGES,
-  findPackage,
-} from './subscription-packages';
 import { ZarinpalGateway } from '../payments/gateways/zarinpal.gateway';
+import { PlanAccessService } from '../plans/plan-access.service';
+import {
+  LEGACY_MONTHLY_PRICE,
+  LEGACY_PLAN_SLUG,
+  PLAN_FEATURES,
+  PLAN_SLUGS,
+  PLANS,
+  PlanSlug,
+  TRIAL_PLAN_SLUG,
+  findPlanPackage,
+  isPlanSlug,
+  planPackages,
+} from '../plans/plans.config';
 
 interface PurchaseTokenPayload {
   tenantId: string;
   months: number;
   amount: number;
+  /** پلن خریداری‌شده؛ توکن‌های قدیمی (قبل از سه‌پلنی) این فیلد را ندارند */
+  plan?: PlanSlug;
   typ: 'subscription';
 }
+
+const DAY_MS = 86_400_000;
 
 /** مدت نسخه‌ی آزمایشی رایگان (ماه) که به اولین فروشگاه هر کاربر داده می‌شود */
 const TRIAL_MONTHS = 1;
 
 @Injectable()
-export class SubscriptionsService {
+export class SubscriptionsService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(SubscriptionsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly cls: ClsService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly access: PlanAccessService,
   ) {}
+
+  /** ردیف‌های سه پلن در جدول Plan همیشه وجود داشته باشند (برای پنل ادمین و گزارش‌ها) */
+  async onApplicationBootstrap() {
+    try {
+      for (const slug of PLAN_SLUGS) await this.ensurePlanId(slug);
+    } catch (e: any) {
+      this.logger.warn(`ensure plans failed: ${e?.message ?? e}`);
+    }
+  }
 
   private apiBase() {
     return this.config.get<string>('PUBLIC_BASE_URL') || 'http://localhost:4000';
@@ -37,33 +62,94 @@ export class SubscriptionsService {
     return this.config.get<string>('FRONTEND_URL') || 'http://localhost:3000';
   }
 
-  getPackages() {
-    return SUBSCRIPTION_PACKAGES;
+  /**
+   * پلن پیش‌فرض وقتی کلاینت پلن نمی‌فرستد (پنل فروشنده‌ی قدیمی):
+   * اشتراک پولیِ فعال روی یکی از سه پلن → همان پلن؛ در غیر این صورت پلن شروع.
+   * (تریال روی پلن رشد است ولی خرید بی‌پلن نباید ناگهان قیمت رشد بگیرد.)
+   */
+  private async defaultPlan(tenantId: string): Promise<PlanSlug> {
+    const sub = await this.prisma.subscription.findUnique({
+      where: { tenantId },
+      select: { isTrial: true, status: true, expiresAt: true, plan: { select: { slug: true } } },
+    });
+    const slug = sub?.plan?.slug;
+    if (sub && !sub.isTrial && sub.status === 'ACTIVE' && sub.expiresAt > new Date() && isPlanSlug(slug)) {
+      return slug;
+    }
+    return 'start';
   }
 
-  /** پلن پلتفرم برای اشتراک پنل را تضمین می‌کند (lazy upsert) */
-  async ensurePlanId(): Promise<string> {
+  /** بسته‌های یک پلن (پنل قدیمی بدون پارامتر صدا می‌زند → پلن پیش‌فرض) */
+  async getPackages(plan?: string) {
+    const slug = isPlanSlug(plan) ? plan : await this.defaultPlan(this.cls.get<string>('tenantId'));
+    return planPackages(slug);
+  }
+
+  /** کاتالوگ پلن‌ها + پلن فعلی فروشگاه (برای صفحه‌ی خرید اشتراک پنل) */
+  async getPlans() {
+    const tenantId = this.cls.get<string>('tenantId');
+    const current = await this.access.get(tenantId);
+    return {
+      current: current.slug,
+      legacy: current.legacy,
+      features: PLAN_FEATURES,
+      plans: PLAN_SLUGS.map((slug) => {
+        const p = PLANS[slug];
+        return {
+          slug: p.slug,
+          name: p.name,
+          rank: p.rank,
+          features: p.features,
+          limits: p.limits,
+          highlights: p.highlights,
+          packages: planPackages(slug),
+        };
+      }),
+    };
+  }
+
+  /**
+   * ردیف Plan متناظر با یک پلن را تضمین می‌کند (lazy upsert) و شناسه‌اش را برمی‌گرداند.
+   * سقف‌ها و قیمت‌ها از plans.config آینه می‌شوند تا گزارش‌های ادمین درست باشند.
+   */
+  async ensurePlanId(slug: PlanSlug = 'start'): Promise<string> {
+    const p = PLANS[slug];
+    const mirror = {
+      priceMonthly: p.perMonth[1],
+      priceYearly: p.perMonth[12] * 12,
+      productLimit: p.limits.products,
+      customDomainAllowed: p.features.includes('CUSTOM_DOMAIN'),
+      features: p.highlights,
+    };
     const plan = await this.prisma.plan.upsert({
-      where: { slug: 'panel' },
-      update: {},
-      create: {
-        name: 'اشتراک پنل فروشنده',
-        slug: 'panel',
-        priceMonthly: 800000,
-        isActive: true,
-      },
+      where: { slug },
+      update: { name: p.name, isActive: true, ...mirror },
+      create: { name: p.name, slug, isActive: true, ...mirror },
       select: { id: true },
     });
     return plan.id;
   }
 
-  /** وضعیت اشتراک فروشگاه فعلی */
+  /** وضعیت اشتراک فروشگاه فعلی + امکانات و مصرف پلن */
   async getMySubscription() {
     const tenantId = this.cls.get<string>('tenantId');
-    const sub = await this.prisma.subscription.findUnique({
-      where: { tenantId },
-      include: { plan: { select: { name: true } } },
-    });
+    const [sub, access, products, members] = await Promise.all([
+      this.prisma.subscription.findUnique({
+        where: { tenantId },
+        include: { plan: { select: { name: true } } },
+      }),
+      this.access.get(tenantId),
+      this.prisma.product.count({ where: { tenantId, deletedAt: null } }),
+      this.prisma.tenantMember.count({ where: { tenantId } }),
+    ]);
+    const plan = {
+      planSlug: access.slug,
+      planName: access.name,
+      legacy: access.legacy,
+      features: access.features,
+      limits: access.limits,
+      usage: { products, users: members + 1 },
+    };
     if (!sub) {
       return {
         active: false,
@@ -71,12 +157,13 @@ export class SubscriptionsService {
         isTrial: false,
         expiresAt: null,
         daysLeft: 0,
+        ...plan,
       };
     }
     const now = new Date();
     const active = sub.status === 'ACTIVE' && sub.expiresAt > now;
     const daysLeft = active
-      ? Math.ceil((sub.expiresAt.getTime() - now.getTime()) / 86_400_000)
+      ? Math.ceil((sub.expiresAt.getTime() - now.getTime()) / DAY_MS)
       : 0;
     return {
       active,
@@ -84,7 +171,8 @@ export class SubscriptionsService {
       isTrial: sub.isTrial,
       expiresAt: sub.expiresAt,
       daysLeft,
-      planName: sub.plan?.name ?? null,
+      ...plan,
+      planName: sub.plan?.name ?? access.name,
     };
   }
 
@@ -108,9 +196,13 @@ export class SubscriptionsService {
    * هیچ رکوردی تا تأیید پرداخت ساخته نمی‌شود.
    * بسته به تنظیمات پلتفرم، درگاه واقعی (زرین‌پال) یا صفحه‌ی تست را برمی‌گرداند.
    */
-  async purchase(months: number) {
+  async purchase(months: number, planInput?: string) {
     const tenantId = this.cls.get<string>('tenantId');
-    const pkg = findPackage(months);
+    // پنل قدیمی پلن نمی‌فرستد → همان پلن فعلی، یا پلن شروع
+    const plan: PlanSlug = isPlanSlug(planInput)
+      ? planInput
+      : await this.defaultPlan(tenantId);
+    const pkg = findPlanPackage(plan, months);
     if (!pkg) throw new BadRequestException('بسته‌ی اشتراک نامعتبر است');
 
     const setting = await this.getPlatformPayment();
@@ -122,6 +214,7 @@ export class SubscriptionsService {
       tenantId,
       months: pkg.months,
       amount: pkg.price,
+      plan,
       typ: 'subscription',
     };
     const token = this.jwt.sign(payload, { expiresIn: '1h' });
@@ -143,7 +236,7 @@ export class SubscriptionsService {
     const { paymentUrl } = await gateway.request({
       orderId: tenantId,
       amount: pkg.price,
-      description: `خرید اشتراک ${pkg.months} ماهه‌ی پنل`,
+      description: `خرید ${PLANS[plan].name} — اشتراک ${pkg.months} ماهه`,
       callbackUrl,
     });
     return { paymentUrl };
@@ -178,6 +271,7 @@ export class SubscriptionsService {
     }
 
     const { tenantId, months, amount } = payload;
+    const plan = isPlanSlug(payload.plan) ? payload.plan : null;
     const setting = await this.getPlatformPayment();
 
     // درگاه واقعی: مبلغ باید نزد زرین‌پال هم تأیید شود (جلوگیری از جعل)
@@ -192,7 +286,7 @@ export class SubscriptionsService {
       refId = result.refId ?? authority;
     }
 
-    const sub = await this.grantMonths(tenantId, months);
+    const sub = await this.grantPlan(tenantId, plan, months);
     await this.prisma.payment.create({
       data: {
         subscriptionId: sub.id,
@@ -203,26 +297,58 @@ export class SubscriptionsService {
       },
     });
 
-    return `${panel}/dashboard/subscription?status=ok&months=${months}`;
+    return `${panel}/dashboard/subscription?status=ok&months=${months}${plan ? `&plan=${plan}` : ''}`;
   }
 
   /**
-   * اشتراک یک فروشگاه را به‌اندازه‌ی months تمدید/فعال می‌کند (بدون پرداخت).
-   * اگر اشتراک هنوز فعال باشد از تاریخ انقضای فعلی، وگرنه از الان حساب می‌شود.
-   * برای استفاده‌ی ادمین (اعطای دستی) و جریان پرداخت مشترک است.
+   * اشتراک یک فروشگاه را روی یک پلن به‌اندازه‌ی months تمدید/فعال می‌کند (بدون پرداخت).
+   * برای جریان پرداخت و اعطای دستی ادمین مشترک است.
+   *
+   * - plan = null: همان پلن فعلی می‌ماند (پلن شروع اگر اشتراکی نیست).
+   * - همان پلن و اشتراک فعال: از تاریخ انقضای فعلی تمدید می‌شود.
+   * - پلن متفاوت و اشتراک پولی فعال: باقی‌مانده‌ی دوره‌ی قبلی به نسبت قیمت دو پلن
+   *   به روز تبدیل می‌شود (مثلاً ۳۰ روز شروع ≈ ۱۵ روز رشد)، بعد months اضافه می‌شود.
+   *   این‌طوری ارتقای ارزان با تمدید طولانی پلن پایین ممکن نیست و پول کسی هم نمی‌سوزد.
+   * - تریال یا اشتراک منقضی: از همین لحظه.
    */
-  async grantMonths(tenantId: string, months: number) {
-    const planId = await this.ensurePlanId();
+  async grantPlan(tenantId: string, plan: PlanSlug | null, months: number) {
     const now = new Date();
     const existing = await this.prisma.subscription.findUnique({
       where: { tenantId },
+      include: { plan: { select: { slug: true, priceMonthly: true } } },
     });
-    const base =
-      existing && existing.expiresAt > now ? existing.expiresAt : now;
+
+    const currentSlug = existing?.plan?.slug ?? null;
+    const target: PlanSlug =
+      plan ?? (isPlanSlug(currentSlug) ? currentSlug : 'start');
+    const planId = await this.ensurePlanId(target);
+
+    const activePaid =
+      !!existing &&
+      existing.status === 'ACTIVE' &&
+      !existing.isTrial &&
+      existing.expiresAt > now;
+
+    let base = now;
+    if (activePaid && existing) {
+      if (currentSlug === target) {
+        base = existing.expiresAt;
+      } else {
+        const oldMonthly = isPlanSlug(currentSlug)
+          ? PLANS[currentSlug].perMonth[1]
+          : currentSlug === LEGACY_PLAN_SLUG
+            ? LEGACY_MONTHLY_PRICE
+            : Number(existing.plan?.priceMonthly ?? 0) || LEGACY_MONTHLY_PRICE;
+        const newMonthly = PLANS[target].perMonth[1];
+        const remaining = existing.expiresAt.getTime() - now.getTime();
+        const credit = Math.floor((remaining * oldMonthly) / newMonthly / DAY_MS) * DAY_MS;
+        base = new Date(now.getTime() + Math.max(0, credit));
+      }
+    }
     const expiresAt = new Date(base);
     expiresAt.setMonth(expiresAt.getMonth() + months);
 
-    return this.prisma.subscription.upsert({
+    const sub = await this.prisma.subscription.upsert({
       where: { tenantId },
       create: {
         tenantId,
@@ -235,6 +361,27 @@ export class SubscriptionsService {
       // خرید واقعی، تریال را به اشتراک پولی تبدیل می‌کند
       update: { planId, status: 'ACTIVE', isTrial: false, expiresAt },
     });
+    this.access.invalidate(tenantId);
+    return sub;
+  }
+
+  /** سازگاری با کد قدیمی: تمدید روی همان پلن فعلی */
+  grantMonths(tenantId: string, months: number) {
+    return this.grantPlan(tenantId, null, months);
+  }
+
+  /**
+   * فقط پلن را عوض می‌کند، بدون تغییر تاریخ‌ها (تصمیم دستی ادمین).
+   * اگر فروشگاه اشتراکی ندارد، خطا می‌دهد (اول باید اشتراک اعطا شود).
+   */
+  async setPlan(tenantId: string, plan: PlanSlug) {
+    const planId = await this.ensurePlanId(plan);
+    const sub = await this.prisma.subscription.update({
+      where: { tenantId },
+      data: { planId },
+    });
+    this.access.invalidate(tenantId);
+    return sub;
   }
 
   /**
@@ -242,12 +389,12 @@ export class SubscriptionsService {
    * با upsertِ بدون‌بازنویسی؛ اگر فروشگاه از قبل اشتراک دارد دست نمی‌خورد.
    */
   async grantTrial(tenantId: string) {
-    const planId = await this.ensurePlanId();
+    const planId = await this.ensurePlanId(TRIAL_PLAN_SLUG);
     const now = new Date();
     const expiresAt = new Date(now);
     expiresAt.setMonth(expiresAt.getMonth() + TRIAL_MONTHS);
 
-    return this.prisma.subscription.upsert({
+    const sub = await this.prisma.subscription.upsert({
       where: { tenantId },
       create: {
         tenantId,
@@ -259,6 +406,8 @@ export class SubscriptionsService {
       },
       update: {}, // هرگز اشتراک موجود را بازنویسی نکن
     });
+    this.access.invalidate(tenantId);
+    return sub;
   }
 
   /** صفحه‌ی شبیه‌سازی پرداخت اشتراک (حالت تست) */

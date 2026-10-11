@@ -3,12 +3,14 @@ import { Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Public } from '../../common/decorators/auth.decorators';
 import { TorobCatalogService } from '../torob/torob-catalog.service';
+import { PlanAccessService } from '../plans/plan-access.service';
 
 @Controller('feed')
 export class FeedController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalog: TorobCatalogService,
+    private readonly access: PlanAccessService,
   ) {}
 
   /**
@@ -31,7 +33,7 @@ export class FeedController {
     });
 
     const rows =
-      tenant?.status === 'ACTIVE'
+      tenant?.status === 'ACTIVE' && (await this.access.has(tenantId, 'TOROB'))
         ? TorobCatalogService.sort(
             await this.catalog.build(tenantId),
             'date_added_desc',

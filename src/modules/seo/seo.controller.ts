@@ -21,6 +21,7 @@ import {
   TrackingSettingsDto,
 } from './dto/seo.dto';
 
+import { RequiresFeature } from '../../common/decorators/requires-feature.decorator';
 /** مرکز سئو — پنل فروشنده */
 @UseGuards(TenantOwnershipGuard)
 @Controller('seo')
@@ -45,15 +46,21 @@ export class SeoController {
     return this.seo.getTracking(this.cls.get<string>('tenantId'));
   }
 
+  @RequiresFeature('GOOGLE_TRACKING')
+
   @Patch('tracking')
   saveTracking(@Body() dto: TrackingSettingsDto) {
     return this.seo.saveTracking(dto);
   }
 
+  @RequiresFeature('SEO_REPORTS')
+
   @Get('audit')
   audit() {
     return this.seo.audit();
   }
+
+  @RequiresFeature('SEO_REPORTS')
 
   @Get('vitals')
   vitals() {
@@ -66,10 +73,14 @@ export class SeoController {
     return this.seo.listRedirects();
   }
 
+  @RequiresFeature('SEO_TOOLS')
+
   @Post('redirects')
   createRedirect(@Body() dto: RedirectDto) {
     return this.seo.createRedirect(dto);
   }
+
+  @RequiresFeature('SEO_TOOLS')
 
   @Post('redirects/import')
   @HttpCode(200)
@@ -87,6 +98,8 @@ export class SeoController {
   notFound(@Query('all') all?: string) {
     return this.seo.list404(all === 'true');
   }
+
+  @RequiresFeature('SEO_TOOLS')
 
   @Post('not-found/resolve')
   @HttpCode(200)

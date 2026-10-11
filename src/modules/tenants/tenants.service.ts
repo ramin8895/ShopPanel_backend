@@ -8,6 +8,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { CreateTenantDto, UpdateTenantDto } from './dto/tenant.dto';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
+import { PlanAccessService } from '../plans/plan-access.service';
+import { assertThemeAllowed, themeForPlan } from '../plans/plan-theme';
 
 export const RESERVED_SUBDOMAINS = new Set([
   'www',
@@ -32,6 +34,7 @@ export class TenantsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly subscriptions: SubscriptionsService,
+    private readonly access: PlanAccessService,
   ) {}
 
   async create(ownerId: string, dto: CreateTenantDto) {
@@ -101,6 +104,13 @@ export class TenantsService {
     const current = await this.findOneForOwner(ownerId, tenantId);
     const data: Record<string, any> = { ...dto };
     if (dto.themeSettings !== undefined) {
+      // قالب‌های بوتیک/مگامارکت و شخصی‌سازی کامل طبق پلن
+      const { features } = await this.access.get(tenantId);
+      assertThemeAllowed(
+        dto.themeSettings ?? undefined,
+        normalizeThemeSettings(current.themeSettings ?? {}),
+        features,
+      );
       // ادغام با تنظیمات فعلی + حذف کلیدهای ناشناخته (JSON دلخواه ذخیره نشود)
       data.themeSettings = normalizeThemeSettings({
         ...((current.themeSettings as object) ?? {}),
@@ -131,7 +141,7 @@ export class TenantsService {
         select: this.publicTenantSelect(),
       });
       if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
-      return tenant;
+      return this.withPlanTheme(tenant);
     }
 
     // حالت دامین اختصاصی
@@ -144,7 +154,16 @@ export class TenantsService {
     if (!domain?.tenant || domain.tenant.status !== 'ACTIVE') {
       throw new NotFoundException('فروشگاه پیدا نشد');
     }
-    return domain.tenant;
+    return this.withPlanTheme(domain.tenant);
+  }
+
+  /** ظاهر عمومی فروشگاه طبق پلن (قالب کلاسیک/پیش‌فرض برای پلن‌های پایین‌تر) */
+  private async withPlanTheme<T extends { id: string; themeSettings: unknown }>(tenant: T) {
+    const { features } = await this.access.get(tenant.id);
+    return {
+      ...tenant,
+      themeSettings: themeForPlan(normalizeThemeSettings(tenant.themeSettings ?? {}), features),
+    };
   }
 
   private publicTenantSelect() {

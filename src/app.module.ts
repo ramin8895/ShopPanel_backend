@@ -11,6 +11,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { ImpersonationGuard } from './common/guards/impersonation.guard';
+import { PlanFeatureGuard } from './common/guards/plan-feature.guard';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 import { AuthModule } from './modules/auth/auth.module';
@@ -49,6 +50,9 @@ import { AdminSmsModule } from './modules/admin-sms/admin-sms.module';
 import { CampaignsModule } from './modules/campaigns/campaigns.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
 import { SeoModule } from './modules/seo/seo.module';
+import { PlansModule } from './modules/plans/plans.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
+import { AnnouncementsModule } from './modules/announcements/announcements.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -121,7 +125,13 @@ import { SeoModule } from './modules/seo/seo.module';
     InvoicesModule,
     // مرکز سئو (ریدایرکت، ۴۰۴، Web Vitals، بررسی سلامت) + وبلاگ
     SeoModule,
-    // ماژول‌های بعدی: PlansModule, UsersModule (admin)
+    // پلن‌های شروع/رشد/حرفه‌ای: امکانات و سقف‌ها (سراسری)
+    PlansModule,
+    // تیکت پشتیبانی فروشنده ↔ پلتفرم
+    TicketsModule,
+    // اطلاعیه‌ها و اخبار برای فروشنده‌ها (+ پیامک دستی)
+    AnnouncementsModule,
+    // ماژول‌های بعدی: UsersModule (admin)
   ],
   providers: [
     // فیلتر سراسری خطا: همه‌ی استثناها را ثبت می‌کند (ErrorLog)
@@ -134,6 +144,8 @@ import { SeoModule } from './modules/seo/seo.module';
     // JWT به‌صورت سراسری روی همه endpointها (مگر @Public)
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    // امکانات پلن: فقط روی endpointهای دارای @RequiresFeature()
+    { provide: APP_GUARD, useClass: PlanFeatureGuard },
     // آخرین گارد: مسیرهای @NoImpersonation() را در حالت جانشینی می‌بندد
     { provide: APP_GUARD, useClass: ImpersonationGuard },
   ],

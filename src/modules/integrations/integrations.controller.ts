@@ -15,6 +15,7 @@ import { ClsService } from 'nestjs-cls';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 import { Public } from '../../common/decorators/auth.decorators';
 
+import { RequiresFeature } from '../../common/decorators/requires-feature.decorator';
 @Controller('integrations')
 export class IntegrationsController {
   constructor(
@@ -42,6 +43,7 @@ export class IntegrationsController {
 
   // ---------- Search Console ----------
   @UseGuards(TenantOwnershipGuard)
+  @RequiresFeature('SEO_REPORTS')
   @Get('search-console/connect')
   connectGsc() {
     return this.gsc.buildAuthUrl();
@@ -63,12 +65,14 @@ export class IntegrationsController {
   }
 
   @UseGuards(TenantOwnershipGuard)
+  @RequiresFeature('SEO_REPORTS')
   @Get('search-console/sites')
   gscSites() {
     return this.gsc.listSites();
   }
 
   @UseGuards(TenantOwnershipGuard)
+  @RequiresFeature('SEO_REPORTS')
   @Get('search-console/analytics')
   gscAnalytics(@Query('siteUrl') siteUrl: string) {
     return this.gsc.searchAnalytics(siteUrl);
@@ -88,6 +92,7 @@ export class IntegrationsController {
   }
 
   @UseGuards(TenantOwnershipGuard)
+  @RequiresFeature('TOROB')
   @Post('torob/enable')
   torobEnable() {
     return this.torob.enable();

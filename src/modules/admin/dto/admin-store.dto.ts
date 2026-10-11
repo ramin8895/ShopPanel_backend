@@ -20,6 +20,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { PLAN_SLUGS, PlanSlug } from '../../plans/plans.config';
 
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const SUBDOMAIN_MSG =
@@ -158,6 +159,11 @@ export class SubscriptionInputDto {
   @IsNumber()
   @Min(0)
   paidAmount?: number;
+
+  /** پلن اشتراک؛ پیش‌فرض: تریال → رشد، اشتراک ماهانه → شروع */
+  @IsOptional()
+  @IsIn(PLAN_SLUGS as unknown as string[], { message: 'پلن نامعتبر است' })
+  plan?: PlanSlug;
 }
 
 export class NotifyInputDto {
@@ -232,12 +238,22 @@ export class UpdateSubscriptionDto {
   @IsOptional()
   @IsIn(['ACTIVE', 'EXPIRED', 'CANCELLED'])
   status?: 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
+
+  /** تغییر پلن بدون تغییر تاریخ‌ها */
+  @IsOptional()
+  @IsIn(PLAN_SLUGS as unknown as string[], { message: 'پلن نامعتبر است' })
+  plan?: PlanSlug;
 }
 
 export class GrantSubscriptionDto {
   @IsInt()
   @IsIn([1, 3, 6, 12])
   months: number;
+
+  /** پلن؛ اگر نیاید پلن فعلی می‌ماند. پلن متفاوت: باقی‌مانده‌ی دوره به نسبت قیمت تبدیل می‌شود */
+  @IsOptional()
+  @IsIn(PLAN_SLUGS as unknown as string[], { message: 'پلن نامعتبر است' })
+  plan?: PlanSlug;
 
   @IsOptional() @IsNumber() @Min(0) paidAmount?: number;
   @IsOptional() @IsString() @MaxLength(300) note?: string;

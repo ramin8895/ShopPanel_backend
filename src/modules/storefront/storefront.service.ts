@@ -8,6 +8,8 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { PlanAccessService } from '../plans/plan-access.service';
+import { themeForPlan } from '../plans/plan-theme';
 import { ShippingService } from '../shipping/shipping.service';
 import { CouponsService } from '../coupons/coupons.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -36,6 +38,7 @@ export class StorefrontService {
     private readonly pricing: PricingService,
     private readonly invoices: InvoicesService,
     private readonly seo: SeoService,
+    private readonly access: PlanAccessService,
   ) {}
 
   /**
@@ -161,12 +164,16 @@ export class StorefrontService {
     const seo = await this.seo.getSettings(tenantId);
     const platformDomain = this.config.get<string>('PLATFORM_DOMAIN') ?? 'platform.com';
     // کدهای گوگل فقط روی دامنه‌ی اختصاصیِ غیر .ir (گوگل ادز .ir را نمی‌پذیرد)
+    const { features } = await this.access.get(tenantId);
     const tracking =
-      host && trackingAllowedForHost(host, platformDomain) ? (trackingSettings ?? null) : null;
+      features.includes('GOOGLE_TRACKING') && host && trackingAllowedForHost(host, platformDomain)
+        ? (trackingSettings ?? null)
+        : null;
 
     return {
       ...tenant,
-      themeSettings: normalizeThemeSettings(tenant.themeSettings),
+      // قالب و شخصی‌سازی طبق پلن (تنظیمات ذخیره‌شده دست نمی‌خورد)
+      themeSettings: themeForPlan(normalizeThemeSettings(tenant.themeSettings), features),
       settings: tenant.settings ? settings : null,
       seo: {
         productTitleTemplate: seo.productTitleTemplate,

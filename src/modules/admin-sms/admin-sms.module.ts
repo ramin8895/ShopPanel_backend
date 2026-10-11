@@ -8,5 +8,6 @@ import { AuditModule } from '../audit/audit.module';
   imports: [SmsModule, AuditModule],
   controllers: [AdminSmsController],
   providers: [AdminSmsService],
+  exports: [AdminSmsService],
 })
 export class AdminSmsModule {}

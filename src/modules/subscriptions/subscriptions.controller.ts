@@ -9,7 +9,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Response } from 'express';
-import { IsIn, IsInt } from 'class-validator';
+import { IsIn, IsInt, IsOptional } from 'class-validator';
+import { PLAN_SLUGS, PlanSlug } from '../plans/plans.config';
 import { SubscriptionsService } from './subscriptions.service';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 import { Public } from '../../common/decorators/auth.decorators';
@@ -18,6 +19,11 @@ class PurchaseDto {
   @IsInt()
   @IsIn([1, 3, 6, 12])
   months: number;
+
+  /** پلن خرید؛ اگر نیاید پلن پولی فعلی یا پلن شروع */
+  @IsOptional()
+  @IsIn(PLAN_SLUGS as unknown as string[])
+  plan?: PlanSlug;
 }
 
 @Controller('subscriptions')
@@ -28,8 +34,15 @@ export class SubscriptionsController {
 
   @UseGuards(TenantOwnershipGuard)
   @Get('packages')
-  packages() {
-    return this.subscriptions.getPackages();
+  packages(@Query('plan') plan?: string) {
+    return this.subscriptions.getPackages(plan);
+  }
+
+  /** سه پلن با بسته‌ها + پلن فعلی فروشگاه */
+  @UseGuards(TenantOwnershipGuard)
+  @Get('plans')
+  plans() {
+    return this.subscriptions.getPlans();
   }
 
   @UseGuards(TenantOwnershipGuard)
@@ -41,7 +54,7 @@ export class SubscriptionsController {
   @UseGuards(TenantOwnershipGuard)
   @Post('purchase')
   purchase(@Body() dto: PurchaseDto) {
-    return this.subscriptions.purchase(dto.months);
+    return this.subscriptions.purchase(dto.months, dto.plan);
   }
 
   // ───────── بازگشت از درگاه (عمومی، بدون توکن کاربر) ─────────

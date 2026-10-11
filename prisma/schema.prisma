@@ -924,25 +924,128 @@ enum HomeSectionType {
 // وقتی دستیار AI تشخیص دهد مشکل سیستمی است، تیکتی می‌سازد که در پنل ادمین
 // دیده می‌شود تا تیم پشتیبانی با فروشنده تماس بگیرد.
 model SupportTicket {
-  id           String              @id @default(uuid())
-  tenantId     String?
-  storeName    String? // نام فروشگاه (snapshot برای نمایش سریع)
-  contactName  String? // نام فروشنده
-  contactPhone String? // شماره برای تماس تیم پشتیبانی
-  summary      String // خلاصه‌ی مشکل که دستیار نوشته
-  conversation String? // متن گفتگو (برای زمینه)
-  status       SupportTicketStatus @default(OPEN)
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
+  id             String              @id @default(uuid())
+  tenantId       String?
+  storeName      String? // نام فروشگاه (snapshot برای نمایش سریع)
+  contactName    String? // نام فروشنده
+  contactPhone   String? // شماره برای تماس تیم پشتیبانی
+  summary        String // خلاصه‌ی مشکل (دستیار) یا موضوع تیکت فروشنده
+  conversation   String? // متن گفتگو با دستیار (برای زمینه)
+  status         SupportTicketStatus @default(OPEN)
+  // ── تیکت فروشنده (از پنل) ──
+  source         TicketSource        @default(ASSISTANT)
+  category       TicketCategory      @default(OTHER)
+  priority       TicketPriority      @default(NORMAL)
+  createdById    String? // کاربر سازنده (مالک یا کارمند فروشگاه)
+  lastMessageAt  DateTime            @default(now())
+  /// پاسخ جدید ادمین که فروشنده هنوز ندیده
+  unreadBySeller Boolean             @default(false)
+  /// پیام جدید فروشنده که ادمین هنوز ندیده
+  unreadByAdmin  Boolean             @default(true)
+  resolvedAt     DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  messages SupportTicketMessage[]
 
   @@index([status])
   @@index([tenantId])
+  @@index([lastMessageAt])
 }
 
 enum SupportTicketStatus {
-  OPEN
-  IN_PROGRESS
+  OPEN // منتظر پاسخ پشتیبانی
+  IN_PROGRESS // پاسخ داده شد / در حال پیگیری
   RESOLVED
+}
+
+enum TicketSource {
+  ASSISTANT // ساخته‌شده توسط دستیار هوشمند
+  SELLER // ثبت‌شده توسط فروشنده از پنل
+}
+
+enum TicketCategory {
+  BUG // مشکل یا خطای سیستم
+  BILLING // اشتراک و پرداخت
+  QUESTION // سؤال و راهنمایی
+  FEATURE // پیشنهاد قابلیت
+  OTHER
+}
+
+enum TicketPriority {
+  NORMAL
+  URGENT
+}
+
+model SupportTicketMessage {
+  id          String        @id @default(uuid())
+  ticketId    String
+  ticket      SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorType  TicketAuthor
+  authorId    String?
+  authorName  String?
+  body        String
+  /// آدرس تصاویر پیوست (آپلود از /uploads/image)
+  attachments Json?
+  createdAt   DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+enum TicketAuthor {
+  SELLER
+  ADMIN
+  SYSTEM
+}
+
+// ====================================
+// ANNOUNCEMENTS (اطلاعیه‌ها و اخبار برای فروشنده‌ها)
+// ====================================
+
+model Announcement {
+  id             String             @id @default(uuid())
+  title          String
+  body           String
+  level          AnnouncementLevel  @default(INFO)
+  status         AnnouncementStatus @default(DRAFT)
+  pinned         Boolean            @default(false)
+  /// لینک اختیاری «بیشتر بدانید» (داخل پنل یا خارجی)
+  linkUrl        String?
+  linkLabel      String?
+  publishedAt    DateTime?
+  /// ارسال پیامکی دستی (فقط وقتی ادمین دکمه را بزند)
+  smsSentAt      DateTime?
+  smsBroadcastId String?
+  smsCount       Int?
+  createdById    String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  reads AnnouncementRead[]
+
+  @@index([status, publishedAt])
+}
+
+enum AnnouncementLevel {
+  INFO // اطلاع‌رسانی عمومی
+  UPDATE // قابلیت جدید / تغییر
+  WARNING // نیاز به اقدام فروشنده
+  MAINTENANCE // اختلال یا به‌روزرسانی سرور
+}
+
+enum AnnouncementStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model AnnouncementRead {
+  announcementId String
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  userId         String
+  readAt         DateTime     @default(now())
+
+  @@id([announcementId, userId])
+  @@index([userId])
 }
 
 // ====================================
