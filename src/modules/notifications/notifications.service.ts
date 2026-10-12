@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InvoicesService } from '../invoices/invoices.service';
+import { DigitalService } from '../digital/digital.service';
 import { SmsService } from '../sms/sms.service';
 import { MailerService } from './mailer.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -10,6 +11,8 @@ export interface OrderNotice {
   customerEmail?: string | null;
   orderNumber: number;
   totalAmount: number;
+  /** کالای فایلی: لینک صفحه‌ی دانلود (فقط وقتی سفارش قطعی و پرداخت‌شده است) */
+  downloadsUrl?: string | null;
 }
 
 const fmt = (n: number) => Math.round(Number(n)).toLocaleString('fa-IR');
@@ -35,6 +38,7 @@ export class NotificationsService {
     private readonly prisma: PrismaService,
     // اختیاری: در تست‌ها/اسکریپت‌هایی که InvoicesModule بالا نیامده هم کار کند
     @Optional() private readonly invoices?: InvoicesService,
+    @Optional() private readonly digital?: DigitalService,
   ) {}
 
   /**
@@ -72,6 +76,10 @@ export class NotificationsService {
         customerEmail: order.customer.email,
         orderNumber: order.orderNumber,
         totalAmount: Number(order.totalAmount),
+        downloadsUrl:
+          opts.paid && this.digital && (await this.digital.orderHasDigital(orderId))
+            ? this.digital.downloadsPageUrl(orderId)
+            : null,
       };
 
       const tasks: Promise<unknown>[] = [
@@ -134,6 +142,7 @@ export class NotificationsService {
     const text = `سفارش شما در «${store}» با شماره ${n.orderNumber} ثبت شد. مبلغ: ${fmt(
       n.totalAmount,
     )} تومان.`;
+    // (سفارش دستی کالای فایلی: لینک دانلود بعد از تأیید فروشنده با پیامک تغییر وضعیت می‌رود)
     await Promise.all([
       this.sms.send(n.customerPhone, text),
       this.email(
@@ -147,9 +156,11 @@ export class NotificationsService {
   /** اعلان تأیید پرداخت موفق به مشتری */
   async paymentConfirmed(n: OrderNotice): Promise<void> {
     const store = n.storeName || 'فروشگاه';
-    const text = `پرداخت سفارش ${n.orderNumber} در «${store}» با موفقیت تأیید شد. مبلغ: ${fmt(
-      n.totalAmount,
-    )} تومان. از خرید شما سپاسگزاریم.`;
+    const text =
+      `پرداخت سفارش ${n.orderNumber} در «${store}» با موفقیت تأیید شد. مبلغ: ${fmt(
+        n.totalAmount,
+      )} تومان.` +
+      (n.downloadsUrl ? `\nدانلود فایل‌ها:\n${n.downloadsUrl}` : ' از خرید شما سپاسگزاریم.');
     await Promise.all([
       this.sms.send(n.customerPhone, text),
       this.email(

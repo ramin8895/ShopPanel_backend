@@ -29,7 +29,20 @@ export async function applyStock(
   direction: 'decrement' | 'increment',
   opts: { strict?: boolean } = {},
 ): Promise<void> {
+  // کالای فایلی موجودی ندارد (تمام‌شدنی نیست) → کسر/برگشت نمی‌خورد
+  const ids = Array.from(new Set(lines.map((l) => l.productId)));
+  const digital = ids.length
+    ? new Set(
+        (
+          await tx.product.findMany({
+            where: { id: { in: ids }, isDigital: true },
+            select: { id: true },
+          })
+        ).map((p) => p.id),
+      )
+    : new Set<string>();
   for (const li of lines) {
+    if (digital.has(li.productId)) continue;
     const op = { [direction]: li.quantity };
     if (li.variantId) {
       const res = await tx.productVariant.updateMany({

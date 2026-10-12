@@ -4,5 +4,7 @@ dist/
 *.log
 .DS_Store
 /uploads/
+# فایل‌های کالای فایلی (خصوصی) — حتماً در بکاپ سرور باشند
+/private-uploads/
 prisma/migrations/dev.db*
 *.zip

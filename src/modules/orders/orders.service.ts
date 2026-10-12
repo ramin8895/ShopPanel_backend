@@ -6,6 +6,8 @@ import { ConfigService } from '@nestjs/config';
 import { TorobPayService, TOROBPAY } from '../payments/torobpay/torobpay.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { applyStock } from '../../common/utils/stock';
+import { DigitalService } from '../digital/digital.service';
+import { downloadsUnlocked } from '../digital/digital.constants';
 import {
   absoluteAssetUrl,
   resolveStoreBaseUrl,
@@ -29,6 +31,7 @@ export class OrdersService {
     private readonly config: ConfigService,
     private readonly torobpay: TorobPayService,
     private readonly invoices: InvoicesService,
+    private readonly digital: DigitalService,
   ) {}
 
   findAll(status?: string) {
@@ -47,6 +50,7 @@ export class OrdersService {
             product: {
               select: {
                 title: true,
+                isDigital: true,
                 images: {
                   orderBy: { sortOrder: 'asc' },
                   take: 1,
@@ -95,6 +99,7 @@ export class OrdersService {
                 slug: true,
                 sku: true,
                 price: true,
+                isDigital: true,
                 status: true,
                 deletedAt: true,
                 category: { select: { name: true } },
@@ -169,6 +174,7 @@ export class OrdersService {
             }
           : null,
         productUrl: available && p?.slug ? `${storeBase}/product/${p.slug}` : null,
+        isDigital: !!p?.isDigital,
         productRemoved: !available,
       };
     });
@@ -186,6 +192,8 @@ export class OrdersService {
         taxAmount: Number(order.taxAmount),
         shippingCost: Number(order.shippingCost),
         shippingMethodName: order.shippingMethodName,
+        shippingOnDelivery: order.shippingOnDelivery,
+        requiresShipping: order.requiresShipping,
         totalAmount: Number(order.totalAmount),
       },
       customerStats: {
@@ -249,6 +257,11 @@ export class OrdersService {
       const track = data.trackingCode ?? order.trackingCode;
       if (dto.status === 'SHIPPED' && track) {
         msg += ` کد رهگیری: ${track}`;
+      }
+      // سفارش دستیِ کالای فایلی همین حالا قطعی شد → لینک دانلود برای مشتری
+      const nowUnlocked = downloadsUnlocked({ ...order, status: dto.status as string });
+      if (nowUnlocked && !downloadsUnlocked(order) && (await this.digital.orderHasDigital(order.id))) {
+        msg += `\nدانلود فایل‌ها:\n${this.digital.downloadsPageUrl(order.id)}`;
       }
       void this.sms.send(order.customer.phone, msg);
     }

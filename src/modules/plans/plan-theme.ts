@@ -2,8 +2,20 @@ import { DEFAULT_THEME_SETTINGS, ThemeSettings } from '../../common/utils/theme-
 import { PlanAccessService } from './plan-access.service';
 import type { PlanFeature } from './plans.config';
 
-/** کلیدهای ظاهری که فقط با THEME_CUSTOMIZE قابل تغییرند (رنگ و لوگو برای همه آزاد است) */
-const CUSTOMIZE_KEYS = ['radius', 'font', 'headerStyle', 'cardStyle'] as const;
+/**
+ * کلیدهایی که برای همه‌ی پلن‌ها آزادند: رنگ برند، قالب کلاسیک، حالت تیره.
+ * (لوگو جدا در Tenant.logoUrl است.) بقیه‌ی کلیدهای ظاهری با THEME_CUSTOMIZE
+ * و CSS دلخواه با CUSTOM_CSS باز می‌شوند.
+ */
+const FREE_KEYS = new Set<keyof ThemeSettings>(['theme', 'brandColor', 'layout', 'showColorMode', 'customCss']);
+
+const CUSTOMIZE_KEYS = (Object.keys(DEFAULT_THEME_SETTINGS) as (keyof ThemeSettings)[]).filter(
+  (k) => !FREE_KEYS.has(k),
+);
+/** accentColor پیش‌فرض ندارد (undefined) ولی شخصی‌سازی حساب می‌شود */
+CUSTOMIZE_KEYS.push('accentColor');
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
  * ظاهر قابل نمایش طبق پلن: فروشگاهی که پلنش پایین آمده، ظاهر را با قالب
@@ -14,8 +26,9 @@ export function themeForPlan(theme: ThemeSettings, features: PlanFeature[]): The
   const out = { ...theme };
   if (!features.includes('ALL_THEMES')) out.layout = 'classic';
   if (!features.includes('THEME_CUSTOMIZE')) {
-    for (const k of CUSTOMIZE_KEYS) (out as any)[k] = DEFAULT_THEME_SETTINGS[k];
+    for (const k of CUSTOMIZE_KEYS) (out as any)[k] = (DEFAULT_THEME_SETTINGS as any)[k];
   }
+  if (!features.includes('CUSTOM_CSS')) delete out.customCss;
   return out;
 }
 
@@ -39,9 +52,21 @@ export function assertThemeAllowed(
   }
   if (!features.includes('THEME_CUSTOMIZE')) {
     for (const k of CUSTOMIZE_KEYS) {
-      if (k in requested && requested[k] !== current[k] && requested[k] !== DEFAULT_THEME_SETTINGS[k]) {
+      if (
+        k in requested &&
+        !same(requested[k], current[k]) &&
+        !same(requested[k], (DEFAULT_THEME_SETTINGS as any)[k])
+      ) {
         throw PlanAccessService.upgradeError('THEME_CUSTOMIZE');
       }
     }
+  }
+  if (
+    !features.includes('CUSTOM_CSS') &&
+    typeof requested.customCss === 'string' &&
+    requested.customCss.trim() &&
+    requested.customCss !== current.customCss
+  ) {
+    throw PlanAccessService.upgradeError('CUSTOM_CSS');
   }
 }

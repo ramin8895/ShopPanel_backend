@@ -53,6 +53,7 @@ import { SeoModule } from './modules/seo/seo.module';
 import { PlansModule } from './modules/plans/plans.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
+import { DigitalModule } from './modules/digital/digital.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -131,6 +132,7 @@ import { AnnouncementsModule } from './modules/announcements/announcements.modul
     TicketsModule,
     // اطلاعیه‌ها و اخبار برای فروشنده‌ها (+ پیامک دستی)
     AnnouncementsModule,
+    DigitalModule,
     // ماژول‌های بعدی: UsersModule (admin)
   ],
   providers: [

@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsEnum,
   IsInt,
+  Max,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -76,6 +77,13 @@ export class CreateProductDto {
   @IsOptional() @IsString() categoryId?: string;
   @IsOptional() @IsString() brandId?: string;
 
+  // کالای فایلی: بدون ارسال و موجودی؛ فایل‌ها با /products/:id/files آپلود می‌شوند
+  @IsOptional() @IsBoolean() isDigital?: boolean;
+  /** سقف دفعات دانلود هر فایل در هر خرید (null = نامحدود) */
+  @IsOptional() @IsInt() @Min(1) @Max(1000) downloadLimit?: number | null;
+  /** اعتبار لینک دانلود به روز (null = همیشگی) */
+  @IsOptional() @IsInt() @Min(1) @Max(3650) downloadExpiryDays?: number | null;
+
   @IsOptional()
   @IsEnum(['ACTIVE', 'DRAFT', 'ARCHIVED'])
   status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
@@ -115,6 +123,13 @@ export class UpdateProductDto {
   @IsOptional() @IsInt() @Min(0) weight?: number;
   @IsOptional() @IsString() categoryId?: string;
   @IsOptional() @IsString() brandId?: string;
+
+  // کالای فایلی: بدون ارسال و موجودی؛ فایل‌ها با /products/:id/files آپلود می‌شوند
+  @IsOptional() @IsBoolean() isDigital?: boolean;
+  /** سقف دفعات دانلود هر فایل در هر خرید (null = نامحدود) */
+  @IsOptional() @IsInt() @Min(1) @Max(1000) downloadLimit?: number | null;
+  /** اعتبار لینک دانلود به روز (null = همیشگی) */
+  @IsOptional() @IsInt() @Min(1) @Max(3650) downloadExpiryDays?: number | null;
 
   @IsOptional()
   @IsEnum(['ACTIVE', 'DRAFT', 'ARCHIVED'])

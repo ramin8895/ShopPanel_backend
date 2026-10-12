@@ -170,6 +170,8 @@ export interface InvoiceTotals {
   taxPercent: number;
   shipping: number;
   shippingName?: string | null;
+  /** پس‌کرایه (هزینه‌ی ارسال در فاکتور نیست؛ هنگام تحویل پرداخت می‌شود) */
+  shippingOnDelivery?: boolean;
   /** کسر امتیاز باشگاه مشتریان (بعد از مالیات) */
   points: number;
   /** مبلغ قابل پرداخت = net + tax + shipping − points */

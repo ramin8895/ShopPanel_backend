@@ -132,7 +132,11 @@ export function renderInvoiceHtml(v: InvoiceView): string {
     t.discount ? ['جمع تخفیف', m(t.discount)] : null,
     ['جمع پس از تخفیف', m(t.net)],
     t.tax ? [`مالیات و عوارض ارزش افزوده${t.taxPercent ? ` (${faNumber(t.taxPercent)}٪)` : ''}`, m(t.tax)] : null,
-    t.shipping ? [`هزینه‌ی ارسال${t.shippingName ? ` (${esc(t.shippingName)})` : ''}`, m(t.shipping)] : null,
+    t.shipping
+      ? [`هزینه‌ی ارسال${t.shippingName ? ` (${esc(t.shippingName)})` : ''}`, m(t.shipping)]
+      : t.shippingOnDelivery
+        ? [`هزینه‌ی ارسال${t.shippingName ? ` (${esc(t.shippingName)})` : ''}`, 'پس‌کرایه — هنگام تحویل']
+        : null,
     t.points ? ['کسر امتیاز باشگاه مشتریان', `− ${m(t.points)}`] : null,
   ]
     .filter(Boolean)

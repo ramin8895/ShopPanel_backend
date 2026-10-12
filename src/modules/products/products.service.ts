@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SeoService } from '../seo/seo.service';
 import { PlanAccessService } from '../plans/plan-access.service';
+import { DigitalService } from '../digital/digital.service';
 import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
 
 @Injectable()
@@ -16,6 +17,7 @@ export class ProductsService {
     private readonly cls: ClsService,
     private readonly seo: SeoService,
     private readonly access: PlanAccessService,
+    private readonly digital: DigitalService,
   ) {}
 
   // از this.prisma.scoped استفاده می‌کنیم تا tenantId خودکار اعمال شود.
@@ -114,6 +116,10 @@ export class ProductsService {
         variants: { orderBy: { sortOrder: 'asc' } },
         category: true,
         brand: true,
+        files: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: { id: true, fileName: true, mimeType: true, size: true, sortOrder: true, createdAt: true },
+        },
       },
     });
     if (!product) throw new NotFoundException('محصول پیدا نشد');
@@ -184,8 +190,14 @@ export class ProductsService {
     // برای حفظ تاریخچه‌ی سفارش نباید حذف شود.
     const redirectAway = () =>
       this.seo.onProductDeleted(product.tenantId, product.slug, product.category?.slug);
+    // فایل‌های کالای فایلی: فقط در حذف فیزیکی از دیسک پاک می‌شوند؛ در حذف
+    // نرم می‌مانند تا خریداران قبلی همچنان دانلود کنند.
+    const fileKeys = (
+      await this.prisma.productFile.findMany({ where: { productId: id }, select: { storageKey: true } })
+    ).map((f) => f.storageKey);
     try {
       await this.prisma.scoped.product.delete({ where: { id } });
+      await this.digital.purgeStorage(fileKeys);
       await redirectAway();
       return { deleted: 'hard' as const };
     } catch (e) {

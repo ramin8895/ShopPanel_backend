@@ -286,6 +286,12 @@ model Product {
   weight           Int? // گرم
   status           ProductStatus @default(ACTIVE)
 
+  // کالای فایلی (دانلودی: PDF، کتاب، دوره، فایل طراحی...) — ارسال پستی و
+  // موجودی ندارد؛ بعد از قطعی‌شدن پرداخت، مشتری لینک دانلود امن می‌گیرد.
+  isDigital          Boolean @default(false)
+  downloadLimit      Int? // سقف دفعات دانلود هر فایل در هر خرید (null = نامحدود)
+  downloadExpiryDays Int? // اعتبار لینک دانلود به روز از لحظه‌ی فعال‌شدن (null = همیشگی)
+
   // حذف نرم: محصولی که در سفارش‌ها استفاده شده نمی‌تواند فیزیکی حذف شود
   // (تاریخچه‌ی سفارش باید بماند)؛ به‌جای آن این فیلد پر می‌شود و محصول از
   // پنل و فروشگاه پنهان می‌گردد.
@@ -302,6 +308,7 @@ model Product {
   wishlist    Wishlist[]
   variants    ProductVariant[]
   stockNotifs StockNotification[]
+  files       ProductFile[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -361,6 +368,45 @@ model ProductVariant {
   createdAt DateTime @default(now())
 
   @@index([productId])
+}
+
+// فایل‌های قابل دانلود کالای فایلی. خارج از پوشه‌ی عمومی uploads ذخیره
+// می‌شوند (PRIVATE_UPLOADS_DIR) و فقط با توکن DownloadGrant سرو می‌شوند.
+model ProductFile {
+  id         String   @id @default(uuid())
+  tenantId   String
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  fileName   String // نام اصلی فایل برای نمایش و Content-Disposition
+  storageKey String   @unique // مسیر نسبی داخل PRIVATE_UPLOADS_DIR
+  mimeType   String
+  size       Int // بایت
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  grants DownloadGrant[]
+
+  @@index([tenantId])
+  @@index([productId])
+}
+
+// مجوز دانلود: برای هر (سفارش × فایل) یک ردیف؛ وقتی سفارش قطعی شد ساخته می‌شود.
+model DownloadGrant {
+  id               String      @id @default(uuid())
+  tenantId         String
+  orderId          String
+  fileId           String
+  file             ProductFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  token            String      @unique // ۲۵۶ بیت تصادفی (base64url)
+  downloadCount    Int         @default(0)
+  maxDownloads     Int? // snapshot از downloadLimit محصول × تعداد خریداری‌شده
+  expiresAt        DateTime?
+  lastDownloadedAt DateTime?
+  createdAt        DateTime    @default(now())
+
+  @@unique([orderId, fileId])
+  @@index([tenantId])
+  @@index([orderId])
 }
 
 model ProductAttribute {
@@ -512,6 +558,10 @@ model Order {
   shippingMethodId   String? // روش ارسال انتخاب‌شده (snapshot؛ بدون FK تا حذف روش مشکلی نسازد)
   shippingMethodName String? // نام روش ارسال در لحظه‌ی ثبت سفارش
   shippingCost       Decimal       @default(0) @db.Decimal(12, 0) // هزینه‌ی ارسال
+  // پس‌کرایه: هزینه‌ی ارسال آنلاین گرفته نشده و هنگام تحویل از مشتری دریافت می‌شود
+  shippingOnDelivery Boolean       @default(false)
+  // false = همه‌ی اقلام فایلی‌اند (بدون آدرس و ارسال)
+  requiresShipping   Boolean       @default(true)
   taxAmount          Decimal       @default(0) @db.Decimal(12, 0) // مالیات محاسبه‌شده
   couponCode         String? // کد تخفیف اعمال‌شده (snapshot)
   discountAmount     Decimal       @default(0) @db.Decimal(12, 0) // مبلغ تخفیف کوپن
@@ -640,8 +690,10 @@ model ShippingMethod {
   tenantId  String
   tenant    Tenant   @relation(fields: [tenantId], references: [id])
   name      String // نام روش ارسال (مثلا: پست پیشتاز)
-  type      String   @default("FLAT") // FLAT (هزینه‌ی ثابت) | FREE_ABOVE (رایگان بالای آستانه)
-  cost      Decimal  @default(0) @db.Decimal(12, 0) // هزینه‌ی ارسال
+  // FLAT (هزینه‌ی ثابت) | FREE_ABOVE (رایگان بالای آستانه) | ON_DELIVERY (پس‌کرایه)
+  type        String   @default("FLAT")
+  cost        Decimal  @default(0) @db.Decimal(12, 0) // هزینه‌ی ارسال (برای ON_DELIVERY همیشه ۰)
+  description String? // توضیح کوتاه زیر نام روش (مثلاً «۲ تا ۴ روز کاری» یا «حدود ۸۰ هزار تومان هنگام تحویل»)
   freeAbove Decimal? @db.Decimal(12, 0) // برای FREE_ABOVE: اگر جمع کالاها از این بیشتر شد، ارسال رایگان
   isActive  Boolean  @default(true)
   sortOrder Int      @default(0)

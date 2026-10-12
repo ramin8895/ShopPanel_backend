@@ -253,6 +253,7 @@ export class InvoicesService {
         taxAmount: Number(order.taxAmount),
         shippingCost: Number(order.shippingCost),
         shippingMethodName: order.shippingMethodName,
+        shippingOnDelivery: order.shippingOnDelivery,
         pointsUsed: order.pointsUsed,
         totalAmount: Number(order.totalAmount),
         couponCode: order.couponCode,

@@ -19,6 +19,7 @@ import { CustomerAuthService } from './customer-auth.service';
 import { PaymentsService } from '../payments/payments.service';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
 import { InvoicesService } from '../invoices/invoices.service';
+import { DigitalService } from '../digital/digital.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { CreateQuestionDto } from './dto/create-question.dto';
@@ -53,6 +54,7 @@ export class StorefrontController {
     private readonly payments: PaymentsService,
     private readonly torobpay: TorobPayService,
     private readonly invoices: InvoicesService,
+    private readonly digital: DigitalService,
   ) {}
 
   private async tenantFromHost(host?: string): Promise<string> {
@@ -447,10 +449,16 @@ export class StorefrontController {
       dto.gateway,
     );
     // پرداخت در محل: سفارش همین حالا قطعی است → لینک فاکتور غیررسمی
+    // کالای فایلی در سفارش دستی: صفحه‌ی دانلود (تا تأیید فروشنده «در انتظار» نشان می‌دهد)
+    const downloadsUrl =
+      !pay?.paymentUrl && (await this.digital.orderHasDigital(order.id))
+        ? this.digital.downloadsPageUrl(order.id)
+        : null;
     return {
       ...order,
       paymentUrl: pay?.paymentUrl ?? null,
       receiptUrl: pay?.paymentUrl ? null : this.invoices.receiptUrl(order.id),
+      downloadsUrl,
     };
   }
 

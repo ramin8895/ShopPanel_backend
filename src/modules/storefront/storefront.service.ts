@@ -24,6 +24,8 @@ import { InvoicesService } from '../invoices/invoices.service';
 import { SeoService } from '../seo/seo.service';
 import { trackingAllowedForHost } from '../seo/seo.types';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
+import { DigitalService } from '../digital/digital.service';
+import { DIGITAL_STOCK } from '../digital/digital.constants';
 
 @Injectable()
 export class StorefrontService {
@@ -39,6 +41,7 @@ export class StorefrontService {
     private readonly invoices: InvoicesService,
     private readonly seo: SeoService,
     private readonly access: PlanAccessService,
+    private readonly digital: DigitalService,
   ) {}
 
   /**
@@ -56,9 +59,28 @@ export class StorefrontService {
     },
   >(tenantId: string, list: T[]) {
     const priced = await this.pricing.cards(tenantId, list as any[]);
+    // امتیاز تأییدشده‌ی هر کارت در یک کوئری (نمایش اختیاری ستاره روی کارت)
+    const ids = list.map((p) => p.id);
+    const ratings = ids.length
+      ? await this.prisma.review.groupBy({
+          by: ['productId'],
+          where: { productId: { in: ids }, status: 'APPROVED' },
+          _avg: { rating: true },
+          _count: { rating: true },
+        })
+      : [];
+    const rated = new Map(ratings.map((r) => [r.productId, r]));
     return priced.map((p: any) => {
       const { _count, categoryId, brandId, ...rest } = p;
-      return { ...rest, hasVariants: (_count?.variants ?? 0) > 0 };
+      const r = rated.get(p.id);
+      return {
+        ...rest,
+        ratingAvg: r?._avg.rating ?? 0,
+        ratingCount: r?._count.rating ?? 0,
+        // کالای فایلی تمام‌شدنی نیست؛ قالب‌ها «ناموجود» نشانش ندهند
+        ...(rest.isDigital ? { stock: DIGITAL_STOCK } : {}),
+        hasVariants: (_count?.variants ?? 0) > 0,
+      };
     });
   }
 
@@ -284,6 +306,7 @@ export class StorefrontService {
           type: true,
           cost: true,
           freeAbove: true,
+          description: true,
         },
       }),
       this.prisma.storeSettings.findUnique({
@@ -297,7 +320,11 @@ export class StorefrontService {
       this.invoices.publicOptions(tenantId),
     ]);
     return {
-      shippingMethods: methods,
+      // costLabel/payOnDelivery: پس‌کرایه «پس‌کرایه» نوشته شود نه «رایگان»
+      shippingMethods: methods.map((m) => {
+        const c = ShippingService.costLabel(m);
+        return { ...m, costLabel: c.label, payOnDelivery: c.payOnDelivery };
+      }),
       taxPercent: settings?.taxPercent ?? 0,
       // فاکتور رسمی: آیا گزینه‌ی «فاکتور رسمی می‌خواهم» در تسویه نمایش داده شود
       invoice,
@@ -358,7 +385,9 @@ export class StorefrontService {
         ...(params.search
           ? { title: { contains: params.search, mode: 'insensitive' } }
           : {}),
-        ...(params.inStock ? { stock: { gt: 0 } } : {}),
+        ...(params.inStock
+          ? { OR: [{ stock: { gt: 0 } }, { isDigital: true }] }
+          : {}),
       },
       select: StorefrontService.productCardSelect,
       orderBy: { createdAt: 'desc' },
@@ -449,6 +478,10 @@ export class StorefrontService {
     price: true,
     compareAtPrice: true,
     stock: true,
+    // نشان «فایلی/دانلودی» روی کارت و موجودی همیشگی
+    isDigital: true,
+    // نام برند (نمایش اختیاری روی کارت)
+    brand: { select: { name: true } },
     // برای تشخیص محدوده‌ی رویداد فروش (در خروجی حذف می‌شوند)
     categoryId: true,
     brandId: true,
@@ -465,6 +498,19 @@ export class StorefrontService {
    * داده‌ی تجمیعی صفحه‌ی اصلی در یک درخواست:
    * دسته‌بندی‌های اصلی (با عکس و تعداد محصول)، محصولات تخفیف‌دار، و جدیدترین‌ها.
    */
+  /**
+   * تعداد «جدیدترین‌ها»ی صفحه‌ی اصلی: تنظیم فروشنده، وگرنه دو ردیف کامل
+   * طبق تعداد ستون دسکتاپ (قبلاً همیشه ۸ بود و در مگامارکت ۵ ستونه ردیف
+   * دوم نیمه‌کاره می‌ماند).
+   */
+  private async homeProductCount(tenantId: string) {
+    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { themeSettings: true } });
+    const s = normalizeThemeSettings(t?.themeSettings);
+    if (s.sectionProductCount) return s.sectionProductCount;
+    const cols = s.gridDesktop ?? (s.layout === 'megamarket' ? 5 : 4);
+    return cols * 2;
+  }
+
   async getHome(tenantId: string) {
     const [slides, categories, discounted, newestRaw, rawSections] =
       await Promise.all([
@@ -497,7 +543,7 @@ export class StorefrontService {
           where: { tenantId, status: 'ACTIVE', deletedAt: null },
           select: StorefrontService.productCardSelect,
           orderBy: { createdAt: 'desc' },
-          take: 8,
+          take: await this.homeProductCount(tenantId),
         }),
         // بخش‌های قابل‌تعریف صفحه‌ی اصلی (categoryId=null → فقط صفحه‌ی اصلی)
         this.prisma.homeSection.findMany({
@@ -633,6 +679,11 @@ export class StorefrontService {
         },
         category: { select: { name: true, slug: true } },
         brand: { select: { name: true } },
+        // فقط مشخصات نمایشی فایل‌ها (نام، حجم) — هرگز storageKey
+        files: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: { fileName: true, size: true, mimeType: true },
+        },
       },
     });
     if (!product) throw new NotFoundException('محصول پیدا نشد');
@@ -645,9 +696,21 @@ export class StorefrontService {
 
     // قیمت رویداد فروش روی محصول و تنوع‌ها (تنوعِ دارای قیمتِ خودش جدا)
     const priced = await this.pricing.detail(tenantId, product);
-    const { categoryId, brandId, tenantId: _t, ...rest } = priced as any;
+    const { categoryId, brandId, tenantId: _t, files, ...rest } = priced as any;
+    const digital = product.isDigital
+      ? {
+          stock: DIGITAL_STOCK,
+          variants: (rest.variants ?? []).map((v: any) => ({ ...v, stock: DIGITAL_STOCK })),
+          digitalFiles: (files ?? []).map((f: { fileName: string; size: number; mimeType: string }) => ({
+            name: f.fileName,
+            size: f.size,
+            ext: (f.fileName.split('.').pop() ?? '').toLowerCase(),
+          })),
+        }
+      : { digitalFiles: [] };
     return {
       ...rest,
+      ...digital,
       ratingAvg: rating._avg.rating ?? 0,
       ratingCount: rating._count.rating,
     };
@@ -960,6 +1023,7 @@ export class StorefrontService {
           price: true,
           compareAtPrice: true,
           stock: true,
+          isDigital: true,
           categoryId: true,
           brandId: true,
         },
@@ -995,11 +1059,12 @@ export class StorefrontService {
         return { productId: p.id, variantId: i.variantId, available: false };
       }
       const u = this.pricing.unit(campaigns, p, v ? v.price : undefined);
-      const stock = v ? v.stock : p.stock;
+      const stock = p.isDigital ? DIGITAL_STOCK : v ? v.stock : p.stock;
       if (!u.campaign || u.campaign.allowCoupons) couponBase += u.price * qty;
       return {
         productId: p.id,
         variantId: v?.id ?? null,
+        isDigital: p.isDigital,
         available: stock > 0,
         stock,
         price: u.price,
@@ -1009,7 +1074,10 @@ export class StorefrontService {
           : null,
       };
     });
-    return { lines, couponBase };
+    // سبدی که فقط کالای فایلی دارد → تسویه بدون آدرس و روش ارسال
+    const known = lines.filter((l) => 'isDigital' in l) as { isDigital: boolean }[];
+    const requiresShipping = !known.length || known.some((l) => !l.isDigital);
+    return { lines, couponBase, requiresShipping };
   }
 
   /** صفحات منتشرشده‌ی فروشگاه (برای فوتر) */
@@ -1073,6 +1141,11 @@ export class StorefrontService {
       ref: o.paymentStatus === 'SUCCESS' ? o.paymentRefId : null,
       receiptUrl:
         o.paymentStatus === 'SUCCESS' ? this.invoices.receiptUrl(o.id) : null,
+      // کالای فایلی: صفحه‌ی دانلود (فقط بعد از پرداخت موفق)
+      downloadsUrl:
+        o.paymentStatus === 'SUCCESS' && (await this.digital.orderHasDigital(o.id))
+          ? this.digital.downloadsPageUrl(o.id)
+          : null,
     };
   }
 
@@ -1121,7 +1194,7 @@ export class StorefrontService {
             `تنوع انتخاب‌شده برای «${product.title}» معتبر نیست`,
           );
         }
-        if (variant.stock < item.quantity) {
+        if (!product.isDigital && variant.stock < item.quantity) {
           throw new BadRequestException(
             `موجودی «${product.title} - ${variant.name}» کافی نیست`,
           );
@@ -1140,7 +1213,7 @@ export class StorefrontService {
       }
 
       // اقلام بدون تنوع: مثل قبل، موجودی و قیمت در سطح محصول
-      if (product.stock < item.quantity) {
+      if (!product.isDigital && product.stock < item.quantity) {
         throw new BadRequestException(
           `موجودی محصول «${product.title}» کافی نیست`,
         );
@@ -1164,11 +1237,17 @@ export class StorefrontService {
       0,
     );
 
+    // سفارش فقط-فایلی ارسال ندارد: روش ارسال و آدرس نادیده گرفته می‌شود
+    const requiresShipping = dto.items.some(
+      (i) => !products.find((p) => p.id === i.productId)?.isDigital,
+    );
+
     // روش ارسال (در صورت انتخاب): هزینه از DB خوانده می‌شود نه از کلاینت
     let shippingCost = 0;
     let shippingMethodId: string | null = null;
     let shippingMethodName: string | null = null;
-    if (dto.shippingMethodId) {
+    let shippingOnDelivery = false;
+    if (requiresShipping && dto.shippingMethodId) {
       const method = await this.prisma.shippingMethod.findFirst({
         where: { id: dto.shippingMethodId, tenantId, isActive: true },
       });
@@ -1178,6 +1257,7 @@ export class StorefrontService {
       shippingCost = ShippingService.resolveCost(method, subtotal);
       shippingMethodId = method.id;
       shippingMethodName = method.name;
+      shippingOnDelivery = method.type === 'ON_DELIVERY';
     }
 
     // کد تخفیف (در صورت وجود): اعتبارسنجی و محاسبه سمت سرور
@@ -1305,6 +1385,8 @@ export class StorefrontService {
           shippingMethodId,
           shippingMethodName,
           shippingCost,
+          shippingOnDelivery,
+          requiresShipping,
           taxAmount,
           couponCode,
           discountAmount,

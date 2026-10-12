@@ -16,6 +16,8 @@ export interface BuilderOrder {
   taxAmount: number;
   shippingCost: number;
   shippingMethodName?: string | null;
+  /** پس‌کرایه: هزینه‌ی ارسال هنگام تحویل جدا گرفته می‌شود */
+  shippingOnDelivery?: boolean;
   pointsUsed: number;
   totalAmount: number;
   couponCode?: string | null;
@@ -85,6 +87,7 @@ export function buildInvoice(
     taxPercent: taxBase > 0 ? Math.round((order.taxAmount / taxBase) * 100) : 0,
     shipping: Math.round(order.shippingCost),
     shippingName: order.shippingMethodName ?? null,
+    shippingOnDelivery: !!order.shippingOnDelivery,
     points: Math.round(order.pointsUsed),
     payable: 0,
     couponCode: order.couponCode ?? null,

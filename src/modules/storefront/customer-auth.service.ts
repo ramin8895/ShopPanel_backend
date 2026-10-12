@@ -7,6 +7,8 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InvoicesService } from '../invoices/invoices.service';
+import { DigitalService } from '../digital/digital.service';
+import { downloadsUnlocked } from '../digital/digital.constants';
 import { CustomerLoginDto, CustomerRegisterDto } from './dto/customer-auth.dto';
 
 export interface CustomerJwtPayload {
@@ -22,6 +24,7 @@ export class CustomerAuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly invoices: InvoicesService,
+    private readonly digital: DigitalService,
   ) {}
 
   async register(tenantId: string, dto: CustomerRegisterDto) {
@@ -167,17 +170,27 @@ export class CustomerAuthService {
             quantity: true,
             unitPrice: true,
             variantName: true,
-            product: { select: { title: true, slug: true } },
+            product: { select: { title: true, slug: true, isDigital: true } },
           },
         },
       },
     });
     // لینک فاکتور غیررسمی/رسمی و امکان درخواست فاکتور رسمی برای هر سفارش
     const links = await this.invoices.customerLinks(tenantId, orders);
-    return orders.map(({ paymentGateway, invoiceRequestedAt, ...o }) => ({
-      ...o,
-      invoice: links.get(o.id) ?? null,
-    }));
+    return orders.map(({ paymentGateway, invoiceRequestedAt, ...o }) => {
+      const hasDigital = o.items.some((i) => i.product?.isDigital);
+      return {
+        ...o,
+        invoice: links.get(o.id) ?? null,
+        // کالای فایلی: لینک صفحه‌ی دانلود + آیا الان باز است
+        downloads: hasDigital
+          ? {
+              url: this.digital.downloadsPageUrl(o.id),
+              unlocked: downloadsUnlocked({ ...o, paymentGateway }),
+            }
+          : null,
+      };
+    });
   }
 
   private buildAuthResponse(customer: {
