@@ -21,6 +21,7 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Length,
@@ -55,6 +56,8 @@ class UpdateSettingsDto {
   @ArrayMaxSize(3, { message: 'حداکثر ۳ شماره برای اعلان سفارش مجاز است' })
   @IsString({ each: true })
   orderSmsPhones?: string[];
+  // نحوه‌ی کار فروشگاه — در سرویس با normalizeCatalogSettings پاک‌سازی می‌شود
+  @IsOptional() @IsObject() catalogSettings?: Record<string, unknown>;
 }
 
 class UpdateProfileDto {

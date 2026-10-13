@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PricingService } from '../campaigns/pricing.service';
+import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import {
   absoluteAssetUrl,
   resolveStoreBaseUrl,
@@ -60,6 +61,7 @@ export class TorobCatalogService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly pricing: PricingService,
+    private readonly customOrders: CustomOrdersService,
   ) {}
 
   storeBaseUrl(tenantId: string) {
@@ -72,12 +74,16 @@ export class TorobCatalogService {
     opts: { productIds?: string[]; slugs?: string[] } = {},
   ): Promise<TorobProduct[]> {
     const base = await this.storeBaseUrl(tenantId);
+    const catalog = await this.customOrders.catalog(tenantId);
 
     const products = await this.prisma.product.findMany({
       where: {
         tenantId,
         status: 'ACTIVE',
         deletedAt: null,
+        // «قیمت با تماس» قیمت واقعی ندارد؛ در ترب با قیمت صفر گمراه‌کننده است
+        // (فقط وقتی فروشگاه این قابلیت را روشن دارد؛ خاموشش کند، محصول عادی فروخته می‌شود)
+        ...(catalog.priceOnRequest ? { priceOnRequest: false } : {}),
         ...(opts.productIds ? { id: { in: opts.productIds } } : {}),
         ...(opts.slugs ? { slug: { in: opts.slugs } } : {}),
       },

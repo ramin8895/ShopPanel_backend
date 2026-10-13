@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
 import { downloadsUnlocked } from '../digital/digital.constants';
+import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { CustomerLoginDto, CustomerRegisterDto } from './dto/customer-auth.dto';
 
 export interface CustomerJwtPayload {
@@ -25,6 +26,7 @@ export class CustomerAuthService {
     private readonly jwt: JwtService,
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
+    private readonly customOrders: CustomOrdersService,
   ) {}
 
   async register(tenantId: string, dto: CustomerRegisterDto) {
@@ -164,12 +166,15 @@ export class CustomerAuthService {
         trackingCode: true,
         createdAt: true,
         invoiceRequestedAt: true,
+        hasCustom: true,
         items: {
           select: {
             id: true,
             quantity: true,
             unitPrice: true,
             variantName: true,
+            isCustom: true,
+            customStatus: true,
             product: { select: { title: true, slug: true, isDigital: true } },
           },
         },
@@ -177,9 +182,11 @@ export class CustomerAuthService {
     });
     // لینک فاکتور غیررسمی/رسمی و امکان درخواست فاکتور رسمی برای هر سفارش
     const links = await this.invoices.customerLinks(tenantId, orders);
-    return orders.map(({ paymentGateway, invoiceRequestedAt, ...o }) => {
+    const out: Record<string, unknown>[] = [];
+    for (const { paymentGateway, invoiceRequestedAt, hasCustom, ...o } of orders) {
       const hasDigital = o.items.some((i) => i.product?.isDigital);
-      return {
+      const customItems = o.items.filter((i) => i.isCustom);
+      out.push({
         ...o,
         invoice: links.get(o.id) ?? null,
         // کالای فایلی: لینک صفحه‌ی دانلود + آیا الان باز است
@@ -189,8 +196,19 @@ export class CustomerAuthService {
               unlocked: downloadsUnlocked({ ...o, paymentGateway }),
             }
           : null,
-      };
-    });
+        // ساخت سفارشی: لینک آپلود/مشاهده‌ی طرح‌ها و تعداد کالای منتظر طرح
+        custom:
+          hasCustom && customItems.length
+            ? {
+                url: await this.customOrders.uploadPageUrl({ id: o.id, tenantId }),
+                unlocked: CustomOrdersService.unlocked({ ...o, paymentGateway }),
+                awaiting: customItems.filter((i) => (i.customStatus ?? 'AWAITING') === 'AWAITING').length,
+                total: customItems.length,
+              }
+            : null,
+      });
+    }
+    return out;
   }
 
   private buildAuthResponse(customer: {

@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
+import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { SmsService } from '../sms/sms.service';
 import { MailerService } from './mailer.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -13,6 +14,8 @@ export interface OrderNotice {
   totalAmount: number;
   /** کالای فایلی: لینک صفحه‌ی دانلود (فقط وقتی سفارش قطعی و پرداخت‌شده است) */
   downloadsUrl?: string | null;
+  /** ساخت سفارشی: لینک آپلود طرح */
+  customUploadUrl?: string | null;
 }
 
 const fmt = (n: number) => Math.round(Number(n)).toLocaleString('fa-IR');
@@ -39,6 +42,7 @@ export class NotificationsService {
     // اختیاری: در تست‌ها/اسکریپت‌هایی که InvoicesModule بالا نیامده هم کار کند
     @Optional() private readonly invoices?: InvoicesService,
     @Optional() private readonly digital?: DigitalService,
+    @Optional() private readonly customOrders?: CustomOrdersService,
   ) {}
 
   /**
@@ -56,6 +60,8 @@ export class NotificationsService {
           orderNumber: true,
           totalAmount: true,
           paymentGateway: true,
+          hasCustom: true,
+          tenantId: true,
           tenant: {
             select: {
               name: true,
@@ -79,6 +85,11 @@ export class NotificationsService {
         downloadsUrl:
           opts.paid && this.digital && (await this.digital.orderHasDigital(orderId))
             ? this.digital.downloadsPageUrl(orderId)
+            : null,
+        // سفارش دستی هم همین لحظه قطعی است؛ آپلود طرح برای هر دو باز است
+        customUploadUrl:
+          order.hasCustom && this.customOrders
+            ? await this.customOrders.uploadPageUrl({ id: orderId, tenantId: order.tenantId })
             : null,
       };
 
@@ -139,9 +150,9 @@ export class NotificationsService {
   /** اعلان ثبت سفارش به مشتری */
   async orderPlaced(n: OrderNotice): Promise<void> {
     const store = n.storeName || 'فروشگاه';
-    const text = `سفارش شما در «${store}» با شماره ${n.orderNumber} ثبت شد. مبلغ: ${fmt(
-      n.totalAmount,
-    )} تومان.`;
+    const text =
+      `سفارش شما در «${store}» با شماره ${n.orderNumber} ثبت شد. مبلغ: ${fmt(n.totalAmount)} تومان.` +
+      (n.customUploadUrl ? `\nطرح خود را این‌جا آپلود کنید:\n${n.customUploadUrl}` : '');
     // (سفارش دستی کالای فایلی: لینک دانلود بعد از تأیید فروشنده با پیامک تغییر وضعیت می‌رود)
     await Promise.all([
       this.sms.send(n.customerPhone, text),
@@ -160,7 +171,9 @@ export class NotificationsService {
       `پرداخت سفارش ${n.orderNumber} در «${store}» با موفقیت تأیید شد. مبلغ: ${fmt(
         n.totalAmount,
       )} تومان.` +
-      (n.downloadsUrl ? `\nدانلود فایل‌ها:\n${n.downloadsUrl}` : ' از خرید شما سپاسگزاریم.');
+      (n.downloadsUrl ? `\nدانلود فایل‌ها:\n${n.downloadsUrl}` : '') +
+      (n.customUploadUrl ? `\nطرح خود را این‌جا آپلود کنید:\n${n.customUploadUrl}` : '') +
+      (!n.downloadsUrl && !n.customUploadUrl ? ' از خرید شما سپاسگزاریم.' : '');
     await Promise.all([
       this.sms.send(n.customerPhone, text),
       this.email(

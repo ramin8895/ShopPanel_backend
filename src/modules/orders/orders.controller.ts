@@ -33,8 +33,8 @@ export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
   @Get()
-  findAll(@Query('status') status?: string) {
-    return this.ordersService.findAll(status);
+  findAll(@Query('status') status?: string, @Query('custom') custom?: string) {
+    return this.ordersService.findAll(status, custom);
   }
 
   @Get(':id')

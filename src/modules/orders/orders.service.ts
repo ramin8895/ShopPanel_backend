@@ -8,6 +8,7 @@ import { InvoicesService } from '../invoices/invoices.service';
 import { applyStock } from '../../common/utils/stock';
 import { DigitalService } from '../digital/digital.service';
 import { downloadsUnlocked } from '../digital/digital.constants';
+import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import {
   absoluteAssetUrl,
   resolveStoreBaseUrl,
@@ -32,21 +33,40 @@ export class OrdersService {
     private readonly torobpay: TorobPayService,
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
+    private readonly customOrders: CustomOrdersService,
   ) {}
 
-  findAll(status?: string) {
+  /**
+   * custom: awaiting = منتظر طرح مشتری | making = طرح رسیده/در حال ساخت | all = هر سفارش سفارشی
+   */
+  findAll(status?: string, custom?: string) {
+    const customWhere =
+      custom === 'awaiting'
+        ? { items: { some: { isCustom: true, customStatus: 'AWAITING' } } }
+        : custom === 'making'
+          ? { items: { some: { isCustom: true, customStatus: { in: ['RECEIVED', 'IN_PRODUCTION'] } } } }
+          : custom === 'all'
+            ? { hasCustom: true }
+            : {};
     return this.prisma.scoped.order.findMany({
       where: {
+        ...customWhere,
         // سفارش‌هایی که به درگاه رفته‌اند و پرداختشان شکست خورده،
         // برای فروشنده نمایش داده نمی‌شوند. سفارش پرداخت‌در‌محل
         // (paymentGateway = null) دست‌نخورده می‌ماند.
         NOT: { paymentStatus: 'FAILED', paymentGateway: { not: null } },
-        ...(status ? { status: status as any } : {}),
+        ...(status
+          ? { status: status as any }
+          : custom === 'awaiting' || custom === 'making'
+            ? { status: { not: 'CANCELLED' as const } }
+            : {}),
       },
       include: {
         customer: true,
         items: {
           include: {
+            // تعداد فایل طرح هر قلم سفارشی (نشان «طرح رسید» در لیست)
+            _count: { select: { files: true } },
             product: {
               select: {
                 title: true,
@@ -146,6 +166,8 @@ export class OrdersService {
       }),
     ]);
 
+    const custom = order.hasCustom ? await this.customOrders.sellerItems(order) : null;
+
     const items = order.items.map((it) => {
       const v = variants.find((x) => x.id === it.variantId);
       const p = it.product;
@@ -175,15 +197,19 @@ export class OrdersService {
           : null,
         productUrl: available && p?.slug ? `${storeBase}/product/${p.slug}` : null,
         isDigital: !!p?.isDigital,
+        // ساخت سفارشی: وضعیت، توضیح مشتری و طرح‌ها (با لینک زمان‌دار برای <img>)
+        custom: custom?.items.get(it.id) ?? null,
         productRemoved: !available,
       };
     });
 
     const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
+    const customLink = custom ? { uploadUrl: custom.uploadUrl, unlocked: custom.unlocked } : null;
 
     return {
       ...order,
       items,
+      custom: customLink,
       summary: {
         subtotal,
         discountAmount: Number(order.discountAmount),

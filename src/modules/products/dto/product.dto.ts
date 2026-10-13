@@ -84,6 +84,13 @@ export class CreateProductDto {
   /** اعتبار لینک دانلود به روز (null = همیشگی) */
   @IsOptional() @IsInt() @Min(1) @Max(3650) downloadExpiryDays?: number | null;
 
+  // ساخت سفارشی (null = پیروی از تنظیم فروشگاه)
+  @IsOptional() @IsBoolean() customOrder?: boolean | null;
+  @IsOptional() @IsString() @MaxLength(600) customInstructions?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(90) leadTimeDays?: number | null;
+  // «جهت قیمت تماس بگیرید»
+  @IsOptional() @IsBoolean() priceOnRequest?: boolean;
+
   @IsOptional()
   @IsEnum(['ACTIVE', 'DRAFT', 'ARCHIVED'])
   status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
@@ -130,6 +137,13 @@ export class UpdateProductDto {
   @IsOptional() @IsInt() @Min(1) @Max(1000) downloadLimit?: number | null;
   /** اعتبار لینک دانلود به روز (null = همیشگی) */
   @IsOptional() @IsInt() @Min(1) @Max(3650) downloadExpiryDays?: number | null;
+
+  // ساخت سفارشی (null = پیروی از تنظیم فروشگاه)
+  @IsOptional() @IsBoolean() customOrder?: boolean | null;
+  @IsOptional() @IsString() @MaxLength(600) customInstructions?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(90) leadTimeDays?: number | null;
+  // «جهت قیمت تماس بگیرید»
+  @IsOptional() @IsBoolean() priceOnRequest?: boolean;
 
   @IsOptional()
   @IsEnum(['ACTIVE', 'DRAFT', 'ARCHIVED'])

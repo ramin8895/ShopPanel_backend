@@ -20,6 +20,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
+import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { CreateStorefrontOrderDto } from './dto/create-order.dto';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { CreateQuestionDto } from './dto/create-question.dto';
@@ -55,6 +56,7 @@ export class StorefrontController {
     private readonly torobpay: TorobPayService,
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
+    private readonly customOrders: CustomOrdersService,
   ) {}
 
   private async tenantFromHost(host?: string): Promise<string> {
@@ -454,11 +456,17 @@ export class StorefrontController {
       !pay?.paymentUrl && (await this.digital.orderHasDigital(order.id))
         ? this.digital.downloadsPageUrl(order.id)
         : null;
+    // ساخت سفارشی در سفارش دستی: آپلود طرح همین حالا باز است
+    // (سفارش آنلاین: بعد از پرداخت، از صفحه‌ی نتیجه و پیامک)
+    const { tenantId: _t, hasCustom, ...publicOrder } = order;
+    const customUploadUrl =
+      !pay?.paymentUrl && hasCustom ? await this.customOrders.uploadPageUrl(order) : null;
     return {
-      ...order,
+      ...publicOrder,
       paymentUrl: pay?.paymentUrl ?? null,
       receiptUrl: pay?.paymentUrl ? null : this.invoices.receiptUrl(order.id),
       downloadsUrl,
+      customUploadUrl,
     };
   }
 

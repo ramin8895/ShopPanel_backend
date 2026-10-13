@@ -292,6 +292,15 @@ model Product {
   downloadLimit      Int? // سقف دفعات دانلود هر فایل در هر خرید (null = نامحدود)
   downloadExpiryDays Int? // اعتبار لینک دانلود به روز از لحظه‌ی فعال‌شدن (null = همیشگی)
 
+  // ساخت سفارشی: مشتری بعد از پرداخت طرح/عکس خودش را برای هر قلم آپلود می‌کند.
+  // null = پیروی از تنظیم فروشگاه (StoreSettings.catalogSettings.customByDefault)
+  customOrder        Boolean?
+  customInstructions String? // متن راهنمای اختصاصی این محصول (خالی = متن فروشگاه)
+  leadTimeDays       Int? // زمان آماده‌سازی (خالی = مقدار فروشگاه)
+  // «جهت قیمت تماس بگیرید» — قیمت نمایش داده نمی‌شود و به سبد اضافه نمی‌شود
+  // (فقط وقتی priceOnRequest در تنظیمات فروشگاه روشن باشد اثر دارد)
+  priceOnRequest     Boolean @default(false)
+
   // حذف نرم: محصولی که در سفارش‌ها استفاده شده نمی‌تواند فیزیکی حذف شود
   // (تاریخچه‌ی سفارش باید بماند)؛ به‌جای آن این فیلد پر می‌شود و محصول از
   // پنل و فروشگاه پنهان می‌گردد.
@@ -562,6 +571,9 @@ model Order {
   shippingOnDelivery Boolean       @default(false)
   // false = همه‌ی اقلام فایلی‌اند (بدون آدرس و ارسال)
   requiresShipping   Boolean       @default(true)
+  // قلم ساخت سفارشی دارد (فیلتر «منتظر طرح» و یادآوری خودکار)
+  hasCustom          Boolean       @default(false)
+  customReminders    Int           @default(0)
   taxAmount          Decimal       @default(0) @db.Decimal(12, 0) // مالیات محاسبه‌شده
   couponCode         String? // کد تخفیف اعمال‌شده (snapshot)
   discountAmount     Decimal       @default(0) @db.Decimal(12, 0) // مبلغ تخفیف کوپن
@@ -579,6 +591,7 @@ model Order {
   @@index([paymentAuthority])
   @@index([paymentGateway, paymentStatus])
   @@index([tenantId, invoiceRequestedAt])
+  @@index([tenantId, hasCustom])
 }
 
 enum OrderStatus {
@@ -603,8 +616,36 @@ model OrderItem {
   listPrice   Decimal? @db.Decimal(12, 0)
   campaignId  String? // رویداد اعمال‌شده (snapshot؛ بدون FK)
 
+  // ساخت سفارشی (snapshot لحظه‌ی سفارش):
+  // AWAITING → RECEIVED → IN_PRODUCTION → READY
+  isCustom          Boolean   @default(false)
+  customStatus      String?
+  customNote        String? // توضیح مشتری برای طرح
+  customSubmittedAt DateTime?
+  files             OrderItemFile[]
+
   @@index([orderId])
   @@index([productId])
+}
+
+// طرح/عکسی که مشتری (یا فروشنده از طرف او) برای یک قلم سفارشی آپلود کرده.
+// در PRIVATE_UPLOADS_DIR/custom ذخیره و فقط با لینک امضاشده‌ی زمان‌دار سرو می‌شود.
+model OrderItemFile {
+  id          String    @id @default(uuid())
+  tenantId    String
+  orderId     String
+  orderItemId String
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  storageKey  String    @unique
+  fileName    String
+  mimeType    String
+  size        Int
+  uploadedBy  String    @default("CUSTOMER") // CUSTOMER | SELLER
+  createdAt   DateTime  @default(now())
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@index([orderItemId])
 }
 
 // ====================================
@@ -642,6 +683,9 @@ model StoreSettings {
   trackingSettings       Json?
   // مشخصات فروشنده برای فاکتور رسمی + تنظیمات صدور (InvoiceSettings)
   invoiceSettings        Json?
+  // نحوه‌ی کار فروشگاه: انواع کالا (فیزیکی/فایلی/سفارشی)، پیش‌فرض‌های ساخت
+  // سفارشی، «قیمت با تماس» — CatalogSettings در common/utils/catalog-settings.ts
+  catalogSettings        Json?
   updatedAt              DateTime @updatedAt
 }
 

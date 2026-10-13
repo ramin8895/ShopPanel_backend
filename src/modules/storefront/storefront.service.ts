@@ -26,6 +26,8 @@ import { trackingAllowedForHost } from '../seo/seo.types';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
 import { DigitalService } from '../digital/digital.service';
 import { DIGITAL_STOCK } from '../digital/digital.constants';
+import { CustomOrdersService } from '../custom-orders/custom-orders.service';
+import { isCustomProduct, isPriceOnRequest } from '../../common/utils/catalog-settings';
 
 @Injectable()
 export class StorefrontService {
@@ -42,6 +44,7 @@ export class StorefrontService {
     private readonly seo: SeoService,
     private readonly access: PlanAccessService,
     private readonly digital: DigitalService,
+    private readonly customOrders: CustomOrdersService,
   ) {}
 
   /**
@@ -70,11 +73,15 @@ export class StorefrontService {
         })
       : [];
     const rated = new Map(ratings.map((r) => [r.productId, r]));
+    const catalog = await this.customOrders.catalog(tenantId);
     return priced.map((p: any) => {
-      const { _count, categoryId, brandId, ...rest } = p;
+      const { _count, categoryId, brandId, customOrder, priceOnRequest, ...rest } = p;
       const r = rated.get(p.id);
       return {
         ...rest,
+        // ساخت سفارشی / قیمت با تماس (مؤثر: تنظیم محصول + تنظیم فروشگاه)
+        isCustom: isCustomProduct({ customOrder }, catalog),
+        priceOnRequest: isPriceOnRequest({ priceOnRequest }, catalog),
         ratingAvg: r?._avg.rating ?? 0,
         ratingCount: r?._count.rating ?? 0,
         // کالای فایلی تمام‌شدنی نیست؛ قالب‌ها «ناموجود» نشانش ندهند
@@ -192,8 +199,20 @@ export class StorefrontService {
         ? (trackingSettings ?? null)
         : null;
 
+    // نحوه‌ی کار فروشگاه — فقط بخش‌هایی که استورفرانت لازم دارد
+    const catalog = await this.customOrders.catalog(tenantId);
+
     return {
       ...tenant,
+      catalog: {
+        custom: catalog.custom,
+        // همه‌ی محصولات سفارشی‌اند → نشان «سفارشی» روی تک‌تک کارت‌ها لازم نیست
+        customByDefault: catalog.customByDefault,
+        customLeadDays: catalog.customLeadDays,
+        priceOnRequest: catalog.priceOnRequest,
+        priceOnRequestLabel: catalog.priceOnRequestLabel,
+        priceOnRequestChannel: catalog.priceOnRequestChannel,
+      },
       // قالب و شخصی‌سازی طبق پلن (تنظیمات ذخیره‌شده دست نمی‌خورد)
       themeSettings: themeForPlan(normalizeThemeSettings(tenant.themeSettings), features),
       settings: tenant.settings ? settings : null,
@@ -482,6 +501,9 @@ export class StorefrontService {
     isDigital: true,
     // نام برند (نمایش اختیاری روی کارت)
     brand: { select: { name: true } },
+    // ساخت سفارشی و قیمت با تماس (در cards() به مقدار مؤثر تبدیل می‌شوند)
+    customOrder: true,
+    priceOnRequest: true,
     // برای تشخیص محدوده‌ی رویداد فروش (در خروجی حذف می‌شوند)
     categoryId: true,
     brandId: true,
@@ -696,7 +718,20 @@ export class StorefrontService {
 
     // قیمت رویداد فروش روی محصول و تنوع‌ها (تنوعِ دارای قیمتِ خودش جدا)
     const priced = await this.pricing.detail(tenantId, product);
-    const { categoryId, brandId, tenantId: _t, files, ...rest } = priced as any;
+    const { categoryId, brandId, tenantId: _t, files, customOrder, customInstructions, leadTimeDays, priceOnRequest, ...rest } = priced as any;
+    const catalog = await this.customOrders.catalog(tenantId);
+    const isCustom = isCustomProduct({ customOrder }, catalog);
+    const custom = {
+      isCustom,
+      priceOnRequest: isPriceOnRequest({ priceOnRequest }, catalog),
+      ...(isCustom
+        ? {
+            customInstructions: customInstructions || catalog.customInstructions,
+            leadTimeDays: leadTimeDays ?? catalog.customLeadDays,
+            customMaxFiles: catalog.customMaxFiles,
+          }
+        : {}),
+    };
     const digital = product.isDigital
       ? {
           stock: DIGITAL_STOCK,
@@ -711,6 +746,7 @@ export class StorefrontService {
     return {
       ...rest,
       ...digital,
+      ...custom,
       ratingAvg: rating._avg.rating ?? 0,
       ratingCount: rating._count.rating,
     };
@@ -1024,6 +1060,8 @@ export class StorefrontService {
           compareAtPrice: true,
           stock: true,
           isDigital: true,
+          customOrder: true,
+          priceOnRequest: true,
           categoryId: true,
           brandId: true,
         },
@@ -1046,10 +1084,12 @@ export class StorefrontService {
     ]);
 
     let couponBase = 0;
+    const catalog = await this.customOrders.catalog(tenantId);
     const lines = list.map((i) => {
       const p = products.find((x) => x.id === i.productId);
       const qty = Math.max(1, Math.floor(Number(i.quantity) || 1));
-      if (!p) {
+      // «قیمت با تماس» قابل خرید آنلاین نیست
+      if (!p || isPriceOnRequest(p, catalog)) {
         return { productId: i.productId, variantId: i.variantId ?? null, available: false };
       }
       const v = i.variantId
@@ -1065,6 +1105,7 @@ export class StorefrontService {
         productId: p.id,
         variantId: v?.id ?? null,
         isDigital: p.isDigital,
+        isCustom: isCustomProduct(p, catalog),
         available: stock > 0,
         stock,
         price: u.price,
@@ -1124,6 +1165,8 @@ export class StorefrontService {
         paymentStatus: true,
         paymentRefId: true,
         totalAmount: true,
+        hasCustom: true,
+        tenantId: true,
       },
     });
     if (!o) throw new NotFoundException('سفارش پیدا نشد');
@@ -1146,6 +1189,9 @@ export class StorefrontService {
         o.paymentStatus === 'SUCCESS' && (await this.digital.orderHasDigital(o.id))
           ? this.digital.downloadsPageUrl(o.id)
           : null,
+      // ساخت سفارشی: صفحه‌ی آپلود طرح
+      customUploadUrl:
+        o.paymentStatus === 'SUCCESS' && o.hasCustom ? await this.customOrders.uploadPageUrl(o) : null,
     };
   }
 
@@ -1167,6 +1213,13 @@ export class StorefrontService {
     });
     // رویدادهای فروش فعال: قیمت واحد هر قلم سمت سرور با همان منطق نمایش
     const campaigns = await this.pricing.active(tenantId);
+    const catalog = await this.customOrders.catalog(tenantId);
+    const blocked = products.find((p) => isPriceOnRequest(p, catalog));
+    if (blocked) {
+      throw new BadRequestException(
+        `قیمت «${blocked.title}» با تماس مشخص می‌شود؛ برای خرید آن با فروشگاه تماس بگیرید`,
+      );
+    }
 
     // تنوع‌های انتخاب‌شده (در صورت وجود) را یک‌جا بخوان
     const variantIds = dto.items
@@ -1201,6 +1254,7 @@ export class StorefrontService {
         }
         const u = this.pricing.unit(campaigns, product, variant.price);
         return {
+          isCustom: isCustomProduct(product, catalog),
           productId: product.id,
           variantId: variant.id,
           variantName: variant.name,
@@ -1220,6 +1274,7 @@ export class StorefrontService {
       }
       const u = this.pricing.unit(campaigns, product);
       return {
+        isCustom: isCustomProduct(product, catalog),
         productId: product.id,
         variantId: null as string | null,
         variantName: null as string | null,
@@ -1387,6 +1442,7 @@ export class StorefrontService {
           shippingCost,
           shippingOnDelivery,
           requiresShipping,
+          hasCustom: lineItems.some((li) => li.isCustom),
           taxAmount,
           couponCode,
           discountAmount,
@@ -1405,10 +1461,11 @@ export class StorefrontService {
               unitPrice: li.unitPrice,
               listPrice: li.listPrice,
               campaignId: li.campaignId,
+              ...(li.isCustom ? { isCustom: true, customStatus: 'AWAITING' } : {}),
             })),
           },
         },
-        select: { id: true, orderNumber: true, totalAmount: true },
+        select: { id: true, orderNumber: true, totalAmount: true, hasCustom: true, tenantId: true },
       });
 
       // کم‌کردن موجودی فقط برای سفارش‌های پرداخت‌در‌محل

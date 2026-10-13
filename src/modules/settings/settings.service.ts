@@ -8,6 +8,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PlanAccessService } from '../plans/plan-access.service';
 import { ClsService } from 'nestjs-cls';
 import { SmsService } from '../sms/sms.service';
+import { normalizeCatalogSettings } from '../../common/utils/catalog-settings';
+import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 
 /** ارقام فارسی/عربی → انگلیسی و حذف فاصله/خط تیره؛ +98 و 0098 → 0 */
 export function normalizeIranMobile(raw: string): string {
@@ -35,6 +37,7 @@ export class SettingsService {
     private readonly cls: ClsService,
     private readonly sms: SmsService,
     private readonly access: PlanAccessService,
+    private readonly customOrders: CustomOrdersService,
   ) {}
 
   /**
@@ -50,7 +53,12 @@ export class SettingsService {
       }),
       this.prisma.storeSettings.findUnique({ where: { tenantId } }),
     ]);
-    return { ...(existing ?? { tenantId }), name: tenant?.name ?? '' };
+    return {
+      ...(existing ?? { tenantId }),
+      // همیشه کامل و نرمال (فروشگاه قدیمی = فقط کالای فیزیکی)
+      catalogSettings: normalizeCatalogSettings(existing?.catalogSettings),
+      name: tenant?.name ?? '',
+    };
   }
 
   async updateSettings(data: Record<string, any>) {
@@ -61,6 +69,17 @@ export class SettingsService {
     // باشگاه مشتریان طبق پلن (خاموش کردن همیشه مجاز است)
     if (settings.loyaltyEnabled === true) {
       await this.access.assert(tenantId, 'LOYALTY');
+    }
+
+    if (settings.catalogSettings !== undefined) {
+      const current = await this.prisma.storeSettings.findUnique({
+        where: { tenantId },
+        select: { catalogSettings: true },
+      });
+      settings.catalogSettings = normalizeCatalogSettings({
+        ...((current?.catalogSettings as object) ?? {}),
+        ...(settings.catalogSettings ?? {}),
+      });
     }
 
     if (settings.orderSmsPhones !== undefined) {
@@ -102,7 +121,12 @@ export class SettingsService {
       }),
     ]);
 
-    return { ...saved, name: tenant?.name ?? '' };
+    this.customOrders.invalidateCatalog(tenantId);
+    return {
+      ...saved,
+      catalogSettings: normalizeCatalogSettings(saved.catalogSettings),
+      name: tenant?.name ?? '',
+    };
   }
 
   /** نرمال‌سازی، اعتبارسنجی و حذف تکراری شماره‌های اعلان سفارش */

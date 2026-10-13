@@ -54,6 +54,7 @@ import { PlansModule } from './modules/plans/plans.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { DigitalModule } from './modules/digital/digital.module';
+import { CustomOrdersModule } from './modules/custom-orders/custom-orders.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -133,6 +134,7 @@ import { DigitalModule } from './modules/digital/digital.module';
     // اطلاعیه‌ها و اخبار برای فروشنده‌ها (+ پیامک دستی)
     AnnouncementsModule,
     DigitalModule,
+    CustomOrdersModule,
     // ماژول‌های بعدی: UsersModule (admin)
   ],
   providers: [
