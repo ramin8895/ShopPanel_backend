@@ -7,23 +7,18 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import {
-  IsEmail,
-  IsIn,
-  IsOptional,
-  IsString,
-  MinLength,
-} from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { StaffService } from './staff.service';
 import { TenantOwnerGuard } from '../../common/guards/tenant-owner.guard';
 import { NoImpersonation } from '../../common/decorators/auth.decorators';
 
+/** کارمند با شماره موبایل اضافه می‌شود و خودش با همان شماره (کد پیامکی) وارد می‌شود */
 class AddStaffDto {
-  @IsEmail()
-  email: string;
+  @IsString()
+  @IsNotEmpty({ message: 'شماره موبایل الزامی است' })
+  phone: string;
 
-  @IsOptional() @IsString() @MinLength(6) password?: string;
-  @IsOptional() @IsString() fullName?: string;
+  @IsOptional() @IsString() @MaxLength(80) fullName?: string;
   @IsOptional() @IsIn(['STAFF', 'MANAGER']) role?: string;
 }
 

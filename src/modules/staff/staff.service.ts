@@ -4,7 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
+import { ConfigService } from '@nestjs/config';
 import { ClsService } from 'nestjs-cls';
+import { normalizePhone } from '../auth/otp.service';
+import { isPlaceholderEmail, sellerPlaceholderEmail } from '../../common/utils/seller-email';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlanAccessService } from '../plans/plan-access.service';
 
@@ -14,6 +18,7 @@ export class StaffService {
     private readonly prisma: PrismaService,
     private readonly cls: ClsService,
     private readonly access: PlanAccessService,
+    private readonly config: ConfigService,
   ) {}
 
   private tenantId() {
@@ -29,30 +34,31 @@ export class StaffService {
         id: true,
         role: true,
         createdAt: true,
-        user: { select: { id: true, email: true, fullName: true } },
+        user: { select: { id: true, email: true, fullName: true, phone: true } },
       },
     });
     return members.map((m) => ({
       id: m.id,
       role: m.role,
       createdAt: m.createdAt,
-      email: m.user.email,
+      email: isPlaceholderEmail(m.user.email) ? null : m.user.email,
+      phone: m.user.phone,
       fullName: m.user.fullName,
     }));
   }
 
   /**
-   * افزودن کارمند با ایمیل. اگر کاربر وجود نداشته باشد ساخته می‌شود
-   * (با رمز عبور داده‌شده). مالک نمی‌تواند خودش را اضافه کند.
+   * افزودن کارمند با شماره موبایل. اگر حسابی با این شماره نیست ساخته می‌شود؛
+   * کارمند بعداً خودش با همان شماره و کد پیامکی وارد پنل می‌شود (رمزی در کار نیست).
    */
-  async add(dto: {
-    email: string;
-    password?: string;
-    fullName?: string;
-    role?: string;
-  }) {
+  async add(dto: { phone: string; fullName?: string; role?: string }) {
     const tenantId = this.tenantId();
-    const email = dto.email.toLowerCase().trim();
+    const phone = normalizePhone(
+      String(dto.phone ?? '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))),
+    );
+    if (!/^09\d{9}$/.test(phone)) {
+      throw new BadRequestException('شماره موبایل معتبر نیست (مثال: 09123456789)');
+    }
 
     // سقف کاربر پنل طبق پلن (مالک هم یک کاربر حساب می‌شود)
     const maxUsers = (await this.access.get(tenantId)).limits.users;
@@ -66,18 +72,18 @@ export class StaffService {
       select: { ownerId: true },
     });
 
-    let user = await this.prisma.user.findUnique({ where: { email } });
+    let user = await this.prisma.user.findUnique({ where: { phone } });
+    if (user?.role === 'SUPER_ADMIN') {
+      throw new BadRequestException('این شماره قابل افزودن نیست');
+    }
     if (!user) {
-      if (!dto.password || dto.password.length < 6) {
-        throw new BadRequestException(
-          'برای کاربر جدید، رمز عبور حداقل ۶ کاراکتر لازم است',
-        );
-      }
+      const domain = this.config.get<string>('PLATFORM_DOMAIN') ?? this.config.get<string>('platformDomain') ?? 'nexcart.ir';
       user = await this.prisma.user.create({
         data: {
-          email,
-          passwordHash: await bcrypt.hash(dto.password, 10),
-          fullName: dto.fullName,
+          email: sellerPlaceholderEmail(phone, domain),
+          phone,
+          passwordHash: await bcrypt.hash(randomBytes(24).toString('hex'), 10),
+          fullName: dto.fullName?.trim() || null,
           role: 'OWNER',
         },
       });
@@ -95,7 +101,7 @@ export class StaffService {
     const member = await this.prisma.tenantMember.create({
       data: { tenantId, userId: user.id, role: dto.role ?? 'STAFF' },
     });
-    return { id: member.id, email: user.email, role: member.role };
+    return { id: member.id, phone: user.phone, fullName: user.fullName, role: member.role };
   }
 
   async remove(id: string) {

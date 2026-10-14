@@ -202,8 +202,27 @@ export class StorefrontService {
     // نحوه‌ی کار فروشگاه — فقط بخش‌هایی که استورفرانت لازم دارد
     const catalog = await this.customOrders.catalog(tenantId);
 
+    // مجله: لینک منو/فوتر و «آخرین مطالب» صفحه‌ی اصلی فقط وقتی مطلب منتشرشده هست
+    const liveBlog = {
+      tenantId,
+      OR: [
+        { status: 'PUBLISHED' as const },
+        { status: 'SCHEDULED' as const, publishedAt: { lte: new Date() } },
+      ],
+    };
+    const [blogCount, blogLatest] = await Promise.all([
+      this.prisma.blogPost.count({ where: liveBlog }),
+      this.prisma.blogPost.findMany({
+        where: liveBlog,
+        orderBy: { publishedAt: 'desc' },
+        take: 3,
+        select: { title: true, slug: true, excerpt: true, coverImageUrl: true, publishedAt: true },
+      }),
+    ]);
+
     return {
       ...tenant,
+      blog: { count: blogCount, latest: blogLatest },
       catalog: {
         custom: catalog.custom,
         // همه‌ی محصولات سفارشی‌اند → نشان «سفارشی» روی تک‌تک کارت‌ها لازم نیست

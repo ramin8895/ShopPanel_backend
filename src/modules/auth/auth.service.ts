@@ -1,22 +1,21 @@
 import {
   Injectable,
-  ConflictException,
+  ForbiddenException,
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
+import { randomBytes } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
-import {
-  RegisterDto,
-  LoginDto,
-  LoginVerifyDto,
-  RequestOtpDto,
-  LoginOtpDto,
-  ResetPasswordDto,
-} from './dto/auth.dto';
+import { LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
 import { OtpService, normalizePhone } from './otp.service';
+import { sellerPlaceholderEmail } from '../../common/utils/seller-email';
+
+const IRAN_MOBILE = /^09\d{9}$/;
+/** پیام مشترک وقتی فروشنده سراغ ورود با ایمیل/رمز می‌رود */
+const PHONE_ONLY = 'ورود به پنل فروشنده فقط با شماره موبایل است';
 
 @Injectable()
 export class AuthService {
@@ -27,97 +26,123 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
-  /** OTP فعال است؟ (با OTP_ENABLED=false در env می‌توان موقتاً خاموشش کرد) */
+  /** ۲مرحله‌ای ورود سوپرادمین (با OTP_ENABLED=false در env خاموش می‌شود) */
   private otpEnabled(): boolean {
     return this.config.get<string>('OTP_ENABLED') !== 'false';
   }
 
-  // ---------- OTP ----------
-
-  /** ارسال کد یک‌بارمصرف پس از بررسی وجود/عدم‌وجود کاربر با آن شماره */
-  async requestOtp(dto: RequestOtpDto) {
-    const phone = normalizePhone(dto.phone);
-    const user = await this.prisma.user.findUnique({ where: { phone } });
-
-    if (dto.purpose === 'REGISTER' && user) {
-      throw new ConflictException('این شماره قبلاً ثبت شده است');
-    }
-    if ((dto.purpose === 'LOGIN' || dto.purpose === 'RESET') && !user) {
-      throw new BadRequestException('کاربری با این شماره یافت نشد');
-    }
-
-    await this.otp.send(phone, dto.purpose);
-    return { sent: true };
+  private platformDomain() {
+    return (
+      this.config.get<string>('PLATFORM_DOMAIN') ??
+      this.config.get<string>('platformDomain') ??
+      'nexcart.ir'
+    );
   }
 
-  /** ورود با کد یک‌بارمصرف */
-  async loginWithOtp(dto: LoginOtpDto) {
-    const phone = normalizePhone(dto.phone);
-    await this.otp.verify(phone, dto.code, 'LOGIN');
-    const user = await this.prisma.user.findUnique({ where: { phone } });
-    if (!user) {
-      throw new UnauthorizedException('کاربری با این شماره یافت نشد');
+  private cleanPhone(raw: string) {
+    const phone = normalizePhone(
+      String(raw ?? '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))),
+    );
+    if (!IRAN_MOBILE.test(phone)) {
+      throw new BadRequestException('شماره موبایل معتبر نیست (مثال: 09123456789)');
     }
-    return this.buildAuthResponse(user);
+    return phone;
   }
 
-  /** بازیابی رمز با کد یک‌بارمصرف (پس از موفقیت، وارد هم می‌شود) */
-  async resetPassword(dto: ResetPasswordDto) {
-    const phone = normalizePhone(dto.phone);
-    await this.otp.verify(phone, dto.code, 'RESET');
+  // ---------- فروشنده: ورود/ثبت‌نام فقط با موبایل ----------
+
+  /**
+   * مرحله‌ی ۱: کد یک‌بارمصرف. اگر حسابی با این شماره نیست، همین مسیر ثبت‌نام
+   * است (isNew) — فروشنده لازم نیست بداند قبلاً ثبت‌نام کرده یا نه.
+   */
+  async phoneStart(dto: PhoneStartDto) {
+    const phone = this.cleanPhone(dto.phone);
     const user = await this.prisma.user.findUnique({ where: { phone } });
-    if (!user) {
-      throw new BadRequestException('کاربری با این شماره یافت نشد');
+    if (user?.role === 'SUPER_ADMIN') {
+      // حساب سوپرادمین فقط از پنل مدیریت (رمز + کد) وارد می‌شود
+      throw new ForbiddenException('این حساب از پنل مدیریت وارد می‌شود');
     }
-    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
-    const updated = await this.prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash },
-    });
-    return this.buildAuthResponse(updated);
+    await this.otp.send(phone, user ? 'LOGIN' : 'REGISTER');
+    return { sent: true, isNew: !user };
   }
 
-  // ---------- ثبت‌نام / ورود با رمز ----------
-
-  async register(dto: RegisterDto) {
-    const phone = normalizePhone(dto.phone);
-    const existingEmail = await this.prisma.user.findUnique({
-      where: { email: dto.email },
-    });
-    if (existingEmail) {
-      throw new ConflictException('این ایمیل قبلاً ثبت شده است');
+  /** مرحله‌ی ۲: تأیید کد → ورود، یا ساخت حساب تازه */
+  async phoneVerify(dto: PhoneVerifyDto) {
+    const phone = this.cleanPhone(dto.phone);
+    const existing = await this.prisma.user.findUnique({ where: { phone } });
+    if (existing?.role === 'SUPER_ADMIN') {
+      throw new ForbiddenException('این حساب از پنل مدیریت وارد می‌شود');
     }
-    const existingPhone = await this.prisma.user.findUnique({
-      where: { phone },
-    });
-    if (existingPhone) {
-      throw new ConflictException('این شماره قبلاً ثبت شده است');
+    if (existing) {
+      await this.otp.verify(phone, dto.code, 'LOGIN');
+      return { ...this.buildAuthResponse(existing), isNew: false };
     }
 
-    // تأیید شماره با کد پیامکی (در صورت فعال‌بودن OTP)
-    if (this.otpEnabled()) {
-      if (!dto.code) {
-        throw new BadRequestException('کد تأیید الزامی است');
-      }
-      await this.otp.verify(phone, dto.code, 'REGISTER');
-    }
-
-    const passwordHash = await bcrypt.hash(dto.password, 10);
+    await this.otp.verify(phone, dto.code, 'REGISTER');
+    // رمز تصادفی غیرقابل‌استفاده — ورود با رمز برای فروشنده بسته است
+    const passwordHash = await bcrypt.hash(randomBytes(24).toString('hex'), 10);
     const user = await this.prisma.user.create({
       data: {
-        email: dto.email,
-        passwordHash,
-        fullName: dto.fullName,
+        email: await this.freePlaceholderEmail(phone),
         phone,
+        passwordHash,
+        fullName: dto.fullName?.trim() || null,
         role: 'OWNER',
       },
     });
-
-    return this.buildAuthResponse(user);
+    return { ...this.buildAuthResponse(user), isNew: true };
   }
 
   /**
-   * مرحله ۱ ورود با رمز: تأیید ایمیل/رمز؛ سپس اگر کاربر شماره داشته باشد،
+   * ایمیل ساختگیِ آزاد برای شماره. اگر کسی قبلاً همین شماره را داشته و
+   * شماره‌اش را عوض کرده، ایمیل قدیمی‌اش هنوز مال اوست → پسوند تصادفی.
+   * (هرگز حساب موجود را با ایمیل پیدا و به شماره‌ی تازه وصل نکن.)
+   */
+  private async freePlaceholderEmail(phone: string) {
+    const base = sellerPlaceholderEmail(phone, this.platformDomain());
+    const taken = await this.prisma.user.findUnique({ where: { email: base }, select: { id: true } });
+    if (!taken) return base;
+    return base.replace('@', `.${randomBytes(3).toString('hex')}@`);
+  }
+
+  // ---------- تغییر شماره‌ی موبایل (= تغییر شناسه‌ی ورود) ----------
+
+  /** کد به شماره‌ی تازه می‌رود تا مالکیتش ثابت شود */
+  async changePhoneRequest(userId: string, rawPhone: string) {
+    const phone = this.cleanPhone(rawPhone);
+    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true } });
+    if (me?.phone === phone) throw new BadRequestException('این همان شماره‌ی فعلی شماست');
+    const taken = await this.prisma.user.findUnique({ where: { phone }, select: { id: true } });
+    if (taken) throw new BadRequestException('این شماره برای حساب دیگری ثبت شده است');
+    await this.otp.send(phone, 'REGISTER');
+    return { sent: true };
+  }
+
+  async changePhoneVerify(userId: string, rawPhone: string, code: string) {
+    const phone = this.cleanPhone(rawPhone);
+    const taken = await this.prisma.user.findUnique({ where: { phone }, select: { id: true } });
+    if (taken) throw new BadRequestException('این شماره برای حساب دیگری ثبت شده است');
+    await this.otp.verify(phone, code, 'REGISTER');
+    const me = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
+    // ایمیل ساختگی هم با شماره‌ی تازه هم‌خوان شود (اگر آزاد است)
+    let email: string | undefined;
+    if (/@sellers\./.test(me.email)) {
+      const next = sellerPlaceholderEmail(phone, this.platformDomain());
+      const busy = await this.prisma.user.findUnique({ where: { email: next }, select: { id: true } });
+      if (!busy) email = next;
+    }
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { phone, ...(email ? { email } : {}) },
+      select: { id: true, phone: true, fullName: true },
+    });
+    return user;
+  }
+
+  // ---------- سوپرادمین: ایمیل + رمز (+ کد پیامکی) ----------
+
+  /**
+   * مرحله ۱ ورود با رمز (فقط سوپرادمین): تأیید ایمیل/رمز؛ سپس اگر کاربر شماره داشته باشد،
    * کد پیامکی می‌فرستد و منتظر تأیید ۲مرحله‌ای می‌ماند (توکن نمی‌دهد).
    */
   async login(dto: LoginDto) {
@@ -130,6 +155,10 @@ export class AuthService {
     const valid = await bcrypt.compare(dto.password, user.passwordHash);
     if (!valid) {
       throw new UnauthorizedException('ایمیل یا رمز عبور اشتباه است');
+    }
+    // ایمیل/رمز فقط برای پنل سوپرادمین؛ فروشنده‌ها با موبایل وارد می‌شوند
+    if (user.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException(PHONE_ONLY);
     }
 
     if (this.otpEnabled() && user.phone) {
@@ -151,6 +180,9 @@ export class AuthService {
     });
     if (!user || !user.phone) {
       throw new UnauthorizedException('اطلاعات ورود نامعتبر است');
+    }
+    if (user.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException(PHONE_ONLY);
     }
     await this.otp.verify(user.phone, dto.code, 'LOGIN');
     return this.buildAuthResponse(user);

@@ -3,14 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { IsNotEmpty, IsString } from 'class-validator';
 import { AuthService } from './auth.service';
 import { ImpersonationService } from './impersonation.service';
-import {
-  RegisterDto,
-  LoginDto,
-  LoginVerifyDto,
-  RequestOtpDto,
-  LoginOtpDto,
-  ResetPasswordDto,
-} from './dto/auth.dto';
+import { LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
 import {
   Public,
   NoImpersonation,
@@ -23,8 +16,10 @@ import {
 // سقف‌های نرخ. یادآوری: این سقف‌ها بر اساس IP اند و nginx هم لایه‌ی جلوترش
 // است (deploy/nginx/conf.d/nexcart-limits.conf). سقف بر اساس *شماره* داخل
 // OtpService است، چون IP قابل چرخاندن است ولی هر پیامک پول خرج می‌کند.
-const OTP_LIMIT = { default: { limit: 3, ttl: 3_600_000 } }; // ۳ در ساعت
 const LOGIN_LIMIT = { default: { limit: 10, ttl: 600_000 } }; // ۱۰ در ۱۰ دقیقه
+// شروع ورود با موبایل: کمی بازتر از OTP_LIMIT تا اشتباه‌تایپی/ارسال دوباره قفل نکند
+// (سقف واقعی پیامک‌ها بر اساس شماره در OtpService است: ۵ در روز، ۶۰ ثانیه فاصله)
+const PHONE_START_LIMIT = { default: { limit: 6, ttl: 3_600_000 } };
 
 class ImpersonateExchangeDto {
   @IsString()
@@ -39,12 +34,24 @@ export class AuthController {
     private readonly impersonation: ImpersonationService,
   ) {}
 
+  // ---------- فروشنده: فقط موبایل (ورود و ثبت‌نام یکی است) ----------
+
+  @Public()
+  @Throttle(PHONE_START_LIMIT)
+  @Post('phone/start')
+  phoneStart(@Body() dto: PhoneStartDto) {
+    return this.authService.phoneStart(dto);
+  }
+
   @Public()
   @Throttle(LOGIN_LIMIT)
-  @Post('register')
-  register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+  @Post('phone/verify')
+  phoneVerify(@Body() dto: PhoneVerifyDto) {
+    return this.authService.phoneVerify(dto);
   }
+
+  // ---------- سوپرادمین: ایمیل + رمز (+ کد پیامکی) ----------
+  // ثبت‌نام با ایمیل، ورود با ایمیل/رمز برای فروشنده و بازیابی رمز حذف شدند.
 
   @Public()
   @Throttle(LOGIN_LIMIT)
@@ -60,28 +67,6 @@ export class AuthController {
     return this.authService.verifyLogin(dto);
   }
 
-  // ---------- OTP ----------
-  @Public()
-  @Throttle(OTP_LIMIT)
-  @Post('otp/request')
-  requestOtp(@Body() dto: RequestOtpDto) {
-    return this.authService.requestOtp(dto);
-  }
-
-  @Public()
-  @Throttle(LOGIN_LIMIT)
-  @Post('otp/login')
-  loginWithOtp(@Body() dto: LoginOtpDto) {
-    return this.authService.loginWithOtp(dto);
-  }
-
-  @Public()
-  @Throttle(OTP_LIMIT)
-  @Post('reset-password')
-  resetPassword(@Body() dto: ResetPasswordDto) {
-    return this.authService.resetPassword(dto);
-  }
-
   // ---------- جانشینی ----------
 
   /**
@@ -94,6 +79,22 @@ export class AuthController {
   @Post('impersonate/exchange')
   exchangeImpersonation(@Body() dto: ImpersonateExchangeDto) {
     return this.impersonation.exchange(dto.code);
+  }
+
+  // ---------- تغییر شماره (کاربر واردشده؛ نه در حالت جانشینی) ----------
+
+  @NoImpersonation()
+  @Throttle(PHONE_START_LIMIT)
+  @Post('phone/change/request')
+  changePhoneRequest(@CurrentUser() user: AuthUser, @Body() dto: PhoneStartDto) {
+    return this.authService.changePhoneRequest(user.userId, dto.phone);
+  }
+
+  @NoImpersonation()
+  @Throttle(LOGIN_LIMIT)
+  @Post('phone/change/verify')
+  changePhoneVerify(@CurrentUser() user: AuthUser, @Body() dto: PhoneVerifyDto) {
+    return this.authService.changePhoneVerify(user.userId, dto.phone, dto.code);
   }
 
   @Get('me')

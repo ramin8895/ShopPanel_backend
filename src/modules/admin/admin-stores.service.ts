@@ -25,7 +25,6 @@ import {
   CreateUserDto,
   GrantSubscriptionDto,
   PaymentInputDto,
-  ResetPasswordDto,
   ShippingInputDto,
   StoreSettingsInputDto,
   UpdateShippingInputDto,
@@ -284,7 +283,7 @@ export class AdminStoresService {
       }
       if (byEmail) throw new ConflictException('این ایمیل قبلاً ثبت شده است');
       const generated = !dto.owner.password;
-      const password = dto.owner.password || this.generatePassword();
+      const password = this.generatePassword(24); // پرکننده؛ ورود فروشنده فقط با موبایل
       ownerPlan = {
         kind: 'new',
         fullName: dto.owner.fullName!.trim(),
@@ -448,9 +447,7 @@ export class AdminStoresService {
         `آدرس فروشگاه: ${this.storeUrl(tenant.subdomain)}`,
         `ورود به پنل: ${this.dashboardUrl().replace(/^https?:\/\//, '')} با همین شماره موبایل`,
       ];
-      if (dto.notify.includePassword && ownerPlan.kind === 'new') {
-        lines.push(`رمز عبور: ${ownerPlan.password}`);
-      }
+      // رمز عبور فرستاده نمی‌شود: ورود فروشنده فقط با موبایل و کد پیامکی است
       sms = await this.sms.sendResult(owner.phone, lines.join('\n'));
     }
 
@@ -465,9 +462,9 @@ export class AdminStoresService {
         placeholderEmail:
           ownerPlan.kind === 'new' && owner.email === this.placeholderEmail(owner.phone ?? ''),
       },
-      // رمز فقط یک‌بار و فقط برای کاربر تازه برگردانده می‌شود
-      password: ownerPlan.kind === 'new' ? ownerPlan.password : null,
-      passwordGenerated: ownerPlan.kind === 'new' ? ownerPlan.generated : false,
+      // ورود فروشنده با موبایل است؛ رمز (تصادفی و غیرقابل‌استفاده) برگردانده نمی‌شود
+      password: null,
+      passwordGenerated: false,
       subscription,
       sms,
       dashboardUrl: this.dashboardUrl(),
@@ -935,7 +932,8 @@ export class AdminStoresService {
     if (byPhone) throw new ConflictException('این شماره قبلاً ثبت شده است');
     if (byEmail) throw new ConflictException('این ایمیل قبلاً ثبت شده است');
 
-    const password = dto.password || this.generatePassword();
+    // فروشنده با موبایل وارد می‌شود؛ رمز فقط پرکننده‌ی فیلد اجباری است
+    const password = this.generatePassword(24);
     const user = await this.prisma.user.create({
       data: {
         fullName: dto.fullName.trim(),
@@ -947,7 +945,7 @@ export class AdminStoresService {
       select: { id: true, email: true, fullName: true, phone: true, role: true },
     });
     await this.log(actor, 'user.create', undefined, { email: user.email, phone }, 'User', user.id);
-    return { user, password, passwordGenerated: !dto.password };
+    return { user };
   }
 
   async updateUser(userId: string, dto: UpdateUserDto, actor: AuthUser) {
@@ -981,33 +979,6 @@ export class AdminStoresService {
     });
     await this.log(actor, 'user.update', undefined, { fields: Object.keys(data) }, 'User', userId);
     return updated;
-  }
-
-  async resetPassword(userId: string, dto: ResetPasswordDto, actor: AuthUser) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, role: true, phone: true, email: true },
-    });
-    if (!user) throw new NotFoundException('کاربر پیدا نشد');
-    if (user.role === 'SUPER_ADMIN') {
-      throw new BadRequestException('تغییر رمز سوپرادمین از این بخش مجاز نیست');
-    }
-    const password = dto.password || this.generatePassword();
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash: await bcrypt.hash(password, 10) },
-    });
-
-    let sms: { ok: boolean; error?: string } | null = null;
-    if (dto.sendSms) {
-      if (!user.phone) throw new BadRequestException('این کاربر شماره موبایل ندارد');
-      sms = await this.sms.sendResult(
-        user.phone,
-        `رمز جدید پنل نکس‌کارت شما: ${password}\nورود: ${this.dashboardUrl().replace(/^https?:\/\//, '')}`,
-      );
-    }
-    await this.log(actor, 'user.password.reset', undefined, { email: user.email, sms: !!dto.sendSms }, 'User', userId);
-    return { password, sms };
   }
 
   // ───────────── «نیاز به توجه» برای داشبورد ادمین ─────────────

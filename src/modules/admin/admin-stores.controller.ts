@@ -22,7 +22,6 @@ import {
   CreateUserDto,
   GrantSubscriptionDto,
   PaymentInputDto,
-  ResetPasswordDto,
   ShippingInputDto,
   StoreSettingsInputDto,
   UpdateShippingInputDto,
@@ -205,12 +204,5 @@ export class AdminStoresController {
     return this.svc.updateUser(id, dto, user);
   }
 
-  @Post('users/:id/reset-password')
-  resetPassword(
-    @Param('id') id: string,
-    @Body() dto: ResetPasswordDto,
-    @CurrentUser() user: AuthUser,
-  ) {
-    return this.svc.resetPassword(id, dto, user);
-  }
+  // بازنشانی رمز فروشنده حذف شد: فروشنده‌ها فقط با موبایل + کد پیامکی وارد می‌شوند.
 }

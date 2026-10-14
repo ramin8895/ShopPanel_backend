@@ -221,9 +221,10 @@ export class SettingsService {
   }
 
   updateProfile(userId: string, data: { fullName?: string; phone?: string }) {
+    // شماره = شناسه‌ی ورود؛ فقط با تأیید کد عوض می‌شود (POST /auth/phone/change/*)
     return this.prisma.user.update({
       where: { id: userId },
-      data,
+      data: { fullName: data.fullName },
       select: { id: true, email: true, fullName: true, phone: true },
     });
   }

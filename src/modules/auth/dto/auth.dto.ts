@@ -5,31 +5,8 @@ import {
   IsOptional,
   IsString,
   Length,
-  MinLength,
+  MaxLength,
 } from 'class-validator';
-
-export class RegisterDto {
-  @IsEmail()
-  email: string;
-
-  @IsString()
-  @MinLength(8, { message: 'رمز عبور باید حداقل ۸ کاراکتر باشد' })
-  password: string;
-
-  @IsOptional()
-  @IsString()
-  fullName?: string;
-
-  @IsString()
-  @IsNotEmpty({ message: 'شماره موبایل الزامی است' })
-  phone: string;
-
-  // کد تأیید پیامکی (purpose = REGISTER)؛ فقط وقتی OTP فعال است لازم می‌شود
-  @IsOptional()
-  @IsString()
-  @Length(6, 6, { message: 'کد تأیید باید ۶ رقم باشد' })
-  code?: string;
-}
 
 export class LoginDto {
   @IsEmail()
@@ -50,38 +27,25 @@ export class LoginVerifyDto {
   code: string;
 }
 
-/** درخواست ارسال کد یک‌بارمصرف */
-export class RequestOtpDto {
+/** ورود/ثبت‌نام فروشنده با موبایل — مرحله‌ی ۱: ارسال کد */
+export class PhoneStartDto {
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'شماره موبایل الزامی است' })
   phone: string;
-
-  @IsIn(['LOGIN', 'REGISTER', 'RESET'])
-  purpose: 'LOGIN' | 'REGISTER' | 'RESET';
 }
 
-/** ورود با کد یک‌بارمصرف */
-export class LoginOtpDto {
+/** مرحله‌ی ۲: تأیید کد (برای حساب تازه، نام اختیاری) */
+export class PhoneVerifyDto {
   @IsString()
-  @IsNotEmpty()
-  phone: string;
-
-  @IsString()
-  @Length(6, 6, { message: 'کد تأیید باید ۶ رقم باشد' })
-  code: string;
-}
-
-/** بازیابی رمز با کد یک‌بارمصرف */
-export class ResetPasswordDto {
-  @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'شماره موبایل الزامی است' })
   phone: string;
 
   @IsString()
   @Length(6, 6, { message: 'کد تأیید باید ۶ رقم باشد' })
   code: string;
 
+  @IsOptional()
   @IsString()
-  @MinLength(8, { message: 'رمز عبور باید حداقل ۸ کاراکتر باشد' })
-  newPassword: string;
+  @MaxLength(80)
+  fullName?: string;
 }
