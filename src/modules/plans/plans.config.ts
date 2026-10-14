@@ -131,6 +131,14 @@ export const LEGACY_MONTHLY_PRICE = 800_000;
 /** پلن پیش‌فرض نسخه‌ی آزمایشی (فروشنده‌ی تازه امکانات رشد را می‌بیند) */
 export const TRIAL_PLAN_SLUG: PlanSlug = 'growth';
 
+/** مدت نسخه‌ی آزمایشی رایگان (روز) — ثبت‌نام خودکار و «آزمایشی» پنل ادمین */
+export const TRIAL_DAYS = 14;
+
+/** تاریخ پایان نسخه‌ی آزمایشی از لحظه‌ی شروع */
+export function trialExpiry(from = new Date()) {
+  return new Date(from.getTime() + TRIAL_DAYS * 86_400_000);
+}
+
 export function isPlanSlug(v: unknown): v is PlanSlug {
   return typeof v === 'string' && (PLAN_SLUGS as readonly string[]).includes(v);
 }

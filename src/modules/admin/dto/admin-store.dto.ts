@@ -145,7 +145,7 @@ export class PaymentInputDto {
 }
 
 export class SubscriptionInputDto {
-  /** trial = یک ماه آزمایشی | months = اشتراک پولی/هدیه | none = بدون اشتراک */
+  /** trial = ۱۴ روز آزمایشی (TRIAL_DAYS) | months = اشتراک پولی/هدیه | none = بدون اشتراک */
   @IsIn(['trial', 'months', 'none'])
   mode: 'trial' | 'months' | 'none';
 
@@ -302,4 +302,28 @@ export class ResetPasswordDto {
 
   /** رمز جدید با پیامک برای کاربر فرستاده شود؟ */
   @IsOptional() @IsBoolean() sendSms?: boolean;
+}
+
+/** دوره‌ی آزمایشی ۱۴ روزه برای فروشگاه‌های انتخاب‌شده (دستی، از پنل ادمین) */
+export class BulkTrialDto {
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  ids: string[];
+
+  /** پیامک «فروشگاهت فعال شد و ۱۴ روز رایگان داری» به مالک */
+  @IsOptional() @IsBoolean() notify?: boolean;
+
+  /** فروشگاه‌های «در انتظار» همزمان فعال شوند (معلق‌ها دست نمی‌خورند) */
+  @IsOptional() @IsBoolean() activatePending?: boolean;
+}
+
+export class BulkStatusDto {
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  ids: string[];
+
+  @IsIn(['ACTIVE', 'SUSPENDED'])
+  status: 'ACTIVE' | 'SUSPENDED';
 }

@@ -15,6 +15,8 @@ import {
 } from '../../common/decorators/current-user.decorator';
 import { AdminStoresService } from './admin-stores.service';
 import {
+  BulkStatusDto,
+  BulkTrialDto,
   CreateNoteDto,
   CreateStoreDto,
   CreateUserDto,
@@ -118,6 +120,20 @@ export class AdminStoresController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.svc.removeShipping(id, methodId, user);
+  }
+
+  // ───────────── اقدام گروهی ─────────────
+
+  /** دوره‌ی آزمایشی ۱۴ روزه برای فروشگاه‌های انتخاب‌شده (اشتراک پولی فعال رد می‌شود) */
+  @Post('stores/bulk/trial')
+  bulkTrial(@Body() dto: BulkTrialDto, @CurrentUser() user: AuthUser) {
+    return this.svc.bulkTrial(dto, user);
+  }
+
+  /** فعال/معلق کردن گروهی */
+  @Post('stores/bulk/status')
+  bulkStatus(@Body() dto: BulkStatusDto, @CurrentUser() user: AuthUser) {
+    return this.svc.bulkStatus(dto, user);
   }
 
   // ───────────── اشتراک ─────────────

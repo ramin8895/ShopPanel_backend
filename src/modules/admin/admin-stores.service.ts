@@ -13,12 +13,14 @@ import { AuditService } from '../audit/audit.service';
 import { SmsService } from '../sms/sms.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { PlanAccessService } from '../plans/plan-access.service';
-import { TRIAL_PLAN_SLUG, PlanSlug } from '../plans/plans.config';
+import { TRIAL_DAYS, TRIAL_PLAN_SLUG, PlanSlug, trialExpiry } from '../plans/plans.config';
 import { RESERVED_SUBDOMAINS } from '../tenants/tenants.service';
 import { normalizeIranMobile } from '../settings/settings.service';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import {
+  BulkStatusDto,
+  BulkTrialDto,
   CreateStoreDto,
   CreateUserDto,
   GrantSubscriptionDto,
@@ -389,9 +391,9 @@ export class AdminStoresService {
       let subscription: { expiresAt: Date; isTrial: boolean } | null = null;
       if (planId && dto.subscription.mode !== 'none') {
         const now = new Date();
-        const expiresAt = new Date(now);
-        const months = dto.subscription.mode === 'trial' ? 1 : dto.subscription.months!;
-        expiresAt.setMonth(expiresAt.getMonth() + months);
+        let expiresAt = new Date(now);
+        if (dto.subscription.mode === 'trial') expiresAt = trialExpiry(now);
+        else expiresAt.setMonth(expiresAt.getMonth() + dto.subscription.months!);
         const sub = await tx.subscription.create({
           data: {
             tenantId: tenant.id,
@@ -1010,6 +1012,97 @@ export class AdminStoresService {
 
   // ───────────── «نیاز به توجه» برای داشبورد ادمین ─────────────
 
+  // ───────────── اقدام گروهی ─────────────
+
+  /**
+   * دوره‌ی آزمایشی TRIAL_DAYS روزه از همین لحظه برای فروشگاه‌های انتخابی.
+   * - اشتراک پولیِ فعال هرگز بازنویسی نمی‌شود (رد با دلیل).
+   * - اشتراک قبلی (آزمایشی/منقضی) با پلن رشد و تاریخ تازه جایگزین می‌شود.
+   * - فروشگاه «در انتظار» در صورت درخواست فعال می‌شود؛ «معلق» دست نمی‌خورد.
+   */
+  async bulkTrial(dto: BulkTrialDto, actor: AuthUser) {
+    const ids = [...new Set(dto.ids)];
+    const now = new Date();
+    const expiresAt = trialExpiry(now);
+    const planId = await this.subscriptions.ensurePlanId(TRIAL_PLAN_SLUG);
+    const tenants = await this.prisma.tenant.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        owner: { select: { phone: true } },
+        subscription: { select: { status: true, isTrial: true, expiresAt: true } },
+      },
+    });
+
+    const done: { id: string; name: string; expiresAt: Date; activated: boolean; notified: boolean }[] = [];
+    const skipped: { id: string; name: string; reason: string }[] = [];
+    for (const id of ids.filter((i) => !tenants.some((t) => t.id === i))) {
+      skipped.push({ id, name: '—', reason: 'فروشگاه پیدا نشد' });
+    }
+
+    for (const t of tenants) {
+      const s = t.subscription;
+      if (s && s.status === 'ACTIVE' && !s.isTrial && s.expiresAt > now) {
+        skipped.push({ id: t.id, name: t.name, reason: 'اشتراک پولی فعال دارد' });
+        continue;
+      }
+      const activate = !!dto.activatePending && t.status === 'PENDING';
+      await this.prisma.$transaction([
+        this.prisma.subscription.upsert({
+          where: { tenantId: t.id },
+          create: { tenantId: t.id, planId, status: 'ACTIVE', isTrial: true, startedAt: now, expiresAt },
+          update: { planId, status: 'ACTIVE', isTrial: true, startedAt: now, expiresAt },
+        }),
+        ...(activate
+          ? [this.prisma.tenant.update({ where: { id: t.id }, data: { status: 'ACTIVE' } })]
+          : []),
+      ]);
+      this.access.invalidate(t.id);
+
+      // پیامک فقط وقتی فروشگاه واقعاً بالاست (در انتظار/معلق نه)
+      const live = activate || t.status === 'ACTIVE';
+      let notified = false;
+      if (dto.notify && t.owner.phone && live) {
+        const text =
+          `${t.name}: فروشگاه شما در نکس‌کارت فعال است و ${TRIAL_DAYS.toLocaleString('fa-IR')} روز رایگان ` +
+          `همه‌ی امکانات پلن رشد را دارید.\nورود به پنل: ${this.dashboardUrl().replace(/^https?:\/\//, '')}`;
+        notified = (await this.sms.sendResult(t.owner.phone, text)).ok;
+      }
+
+      await this.log(actor, 'subscription.trial', t.id, {
+        name: t.name,
+        days: TRIAL_DAYS,
+        fromExpiresAt: s?.expiresAt ?? null,
+        fromTrial: s?.isTrial ?? null,
+        toExpiresAt: expiresAt,
+        activated: activate,
+        notified,
+      });
+      done.push({ id: t.id, name: t.name, expiresAt, activated: activate, notified });
+    }
+    return { days: TRIAL_DAYS, done, skipped };
+  }
+
+  async bulkStatus(dto: BulkStatusDto, actor: AuthUser) {
+    const ids = [...new Set(dto.ids)];
+    const tenants = await this.prisma.tenant.findMany({
+      where: { id: { in: ids }, status: { not: dto.status } },
+      select: { id: true, name: true },
+    });
+    if (tenants.length) {
+      await this.prisma.tenant.updateMany({
+        where: { id: { in: tenants.map((t) => t.id) } },
+        data: { status: dto.status },
+      });
+      for (const t of tenants) {
+        await this.log(actor, `store.status.${dto.status.toLowerCase()}`, t.id, { name: t.name, bulk: true });
+      }
+    }
+    return { changed: tenants.length, unchanged: ids.length - tenants.length };
+  }
+
   async attention() {
     const now = new Date();
     const in7 = new Date(now.getTime() + 7 * DAY_MS);
@@ -1023,7 +1116,8 @@ export class AdminStoresService {
       owner: { select: { fullName: true, phone: true, email: true } },
     } as const;
 
-    const [pending, expiring, expired, openTickets, errors24h] = await Promise.all([
+    const ago2d = new Date(now.getTime() - 2 * DAY_MS);
+    const [pending, expiring, expired, openTickets, errors24h, idleTrials] = await Promise.all([
       this.prisma.tenant.findMany({
         where: { status: 'PENDING' },
         orderBy: { createdAt: 'desc' },
@@ -1044,6 +1138,17 @@ export class AdminStoresService {
       }),
       this.prisma.supportTicket.count({ where: { status: 'OPEN' } }),
       this.prisma.errorLog.count({ where: { createdAt: { gte: ago24h } } }),
+      // آزمایشی‌هایی که ۲ روز گذشته و هنوز هیچ محصولی نگذاشته‌اند → تماس و کمک به راه‌اندازی
+      this.prisma.tenant.findMany({
+        where: {
+          createdAt: { lt: ago2d },
+          subscription: { isTrial: true, status: 'ACTIVE', expiresAt: { gt: now } },
+          products: { none: { deletedAt: null } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        select: { ...tenantSel, createdAt: true, subscription: { select: { expiresAt: true } } },
+      }),
     ]);
 
     const flat = (rows: typeof expiring) =>
@@ -1060,6 +1165,11 @@ export class AdminStoresService {
       expired: flat(expired),
       openTickets,
       errors24h,
+      idleTrials: idleTrials.map(({ subscription, ...t }) => ({
+        ...t,
+        expiresAt: subscription?.expiresAt,
+        daysLeft: subscription ? Math.ceil((subscription.expiresAt.getTime() - now.getTime()) / DAY_MS) : 0,
+      })),
     };
   }
 }

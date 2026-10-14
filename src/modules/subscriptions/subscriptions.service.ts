@@ -13,6 +13,7 @@ import {
   PLANS,
   PlanSlug,
   TRIAL_PLAN_SLUG,
+  trialExpiry,
   findPlanPackage,
   isPlanSlug,
   planPackages,
@@ -29,8 +30,7 @@ interface PurchaseTokenPayload {
 
 const DAY_MS = 86_400_000;
 
-/** مدت نسخه‌ی آزمایشی رایگان (ماه) که به اولین فروشگاه هر کاربر داده می‌شود */
-const TRIAL_MONTHS = 1;
+
 
 @Injectable()
 export class SubscriptionsService implements OnApplicationBootstrap {
@@ -385,14 +385,13 @@ export class SubscriptionsService implements OnApplicationBootstrap {
   }
 
   /**
-   * اعطای نسخه‌ی آزمایشی رایگان (یک ماه) هنگام ساخت اولین فروشگاه.
+   * اعطای نسخه‌ی آزمایشی رایگان (TRIAL_DAYS = ۱۴ روز) هنگام ساخت اولین فروشگاه.
    * با upsertِ بدون‌بازنویسی؛ اگر فروشگاه از قبل اشتراک دارد دست نمی‌خورد.
    */
   async grantTrial(tenantId: string) {
     const planId = await this.ensurePlanId(TRIAL_PLAN_SLUG);
     const now = new Date();
-    const expiresAt = new Date(now);
-    expiresAt.setMonth(expiresAt.getMonth() + TRIAL_MONTHS);
+    const expiresAt = trialExpiry(now);
 
     const sub = await this.prisma.subscription.upsert({
       where: { tenantId },

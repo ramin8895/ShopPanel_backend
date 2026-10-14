@@ -60,11 +60,13 @@ export class TenantsService {
         ownerId,
         name: dto.name,
         subdomain,
-        status: 'PENDING',
+        // بدون انتظار برای تأیید ادمین: فروشگاه همان لحظه روی زیردامنه بالا می‌آید.
+        // (ادمین هنوز می‌تواند از پنل «تعلیق» کند)
+        status: 'ACTIVE',
       },
     });
 
-    // یک ماه اشتراک آزمایشی رایگان فقط برای اولین فروشگاه
+    // ۱۴ روز اشتراک آزمایشی رایگان فقط برای اولین فروشگاه
     if (isFirstStore) {
       await this.subscriptions.grantTrial(tenant.id);
     }

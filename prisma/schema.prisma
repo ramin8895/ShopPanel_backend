@@ -126,6 +126,8 @@ model Tenant {
   status        TenantStatus @default(PENDING)
   logoUrl       String?
   themeSettings Json?
+  /// چک‌لیست راه‌اندازی: { dismissedAt?, visitedStoreAt?, completedAt? }
+  onboarding    Json?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
