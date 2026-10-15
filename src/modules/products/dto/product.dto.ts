@@ -33,6 +33,13 @@ export class ProductAttributeDto {
 }
 
 export class ProductVariantDto {
+  /**
+   * شناسه‌ی تنوعِ موجود. با آن، ویرایش محصول همان تنوع را به‌روز می‌کند (نه
+   * حذف و ساخت دوباره) تا شناسه‌اش در سبد مشتری‌ها، سفارش در انتظار پرداخت و
+   * لینک‌های ترب ثابت بماند.
+   */
+  @IsOptional() @IsString() id?: string;
+
   @IsString()
   @IsNotEmpty()
   name: string;

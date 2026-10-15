@@ -5,7 +5,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import { TorobPayService, TOROBPAY } from '../payments/torobpay/torobpay.service';
 import { InvoicesService } from '../invoices/invoices.service';
-import { applyStock } from '../../common/utils/stock';
+import { applyStock, failUnpaidOrder } from '../../common/utils/stock';
 import { DigitalService } from '../digital/digital.service';
 import { downloadsUnlocked } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
@@ -310,18 +310,29 @@ export class OrdersService {
   @Cron(CronExpression.EVERY_10_MINUTES)
   async expireAbandonedOrders() {
     const cutoff = new Date(Date.now() - 30 * 60 * 1000);
-    const res = await this.prisma.order.updateMany({
+    // سفارش زرین‌پال از لحظه‌ی ثبت موجودی رزرو می‌کند؛ اگر مشتری برنگشت،
+    // باید هم بسته شود هم موجودی‌اش آزاد — دقیقاً یک بار (failUnpaidOrder).
+    const stale = await this.prisma.order.findMany({
       where: {
         paymentStatus: 'PENDING',
         // ترب‌پی چرخه‌ی خودش را دارد و cron تطبیق TorobPayService آن را می‌بندد
         AND: [{ paymentGateway: { not: null } }, { paymentGateway: { not: TOROBPAY } }],
-        stockApplied: false,
         createdAt: { lt: cutoff },
       },
-      data: { paymentStatus: 'FAILED', status: 'CANCELLED' },
+      select: { id: true },
+      take: 500,
     });
-    if (res.count) {
-      this.logger.log(`${res.count} سفارش رهاشده بسته شد`);
+    let released = 0;
+    for (const o of stale) {
+      try {
+        if (await failUnpaidOrder(this.prisma, o.id)) released++;
+      } catch (e: any) {
+        this.logger.error(`بستن سفارش رهاشده ${o.id} ناموفق: ${e?.message ?? e}`);
+      }
+    }
+    if (stale.length) {
+      this.logger.log(`${stale.length} سفارش رهاشده بسته شد (${released} رزرو موجودی آزاد شد)`);
     }
   }
+
 }

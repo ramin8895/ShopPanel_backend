@@ -57,9 +57,13 @@ export async function applyStock(
       if (opts.strict && direction === 'decrement' && res.count === 0) {
         throw new OutOfStockError(li);
       }
+      // موجودی محصولِ دارای تنوع = جمع موجودی تنوع‌ها (فهرست‌ها، کارت محصول،
+      // فیلتر «فقط موجود» و ترب از همین می‌خوانند) → هم‌گام کسر/اضافه می‌شود.
+      // updatedAt هم لمس می‌شود تا ترب (date_updated_desc) تغییر را ببیند.
+      // شرط موجودی روی خود تنوع است (بالا)؛ جمع، تابعی از تنوع‌هاست.
       await tx.product.updateMany({
         where: { id: li.productId },
-        data: { updatedAt: new Date() },
+        data: { stock: op, updatedAt: new Date() },
       });
     } else {
       const res = await tx.product.updateMany({
@@ -76,4 +80,54 @@ export async function applyStock(
       }
     }
   }
+}
+
+/**
+ * موجودی محصولِ دارای تنوع را برابر جمع موجودی تنوع‌های فعال می‌کند.
+ * محصول بدون تنوع دست نمی‌خورد. بعد از هر ذخیره‌ی تنوع‌ها صدا زده می‌شود.
+ */
+export async function syncVariantStock(tx: Prisma.TransactionClient, productId: string): Promise<void> {
+  const agg = await tx.productVariant.aggregate({
+    where: { productId, isActive: true },
+    _sum: { stock: true },
+    _count: { _all: true },
+  });
+  if (!agg._count._all) return;
+  await tx.product.updateMany({
+    where: { id: productId, isDigital: false },
+    data: { stock: Math.max(0, agg._sum.stock ?? 0) },
+  });
+}
+
+type TxRunner = {
+  $transaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T>;
+};
+
+/**
+ * سفارش آنلاینِ پرداخت‌نشده را ناموفق/لغو می‌کند و اگر موجودی‌اش رزرو شده بود
+ * (stockApplied) آزادش می‌کند — دقیقاً یک بار، با شرط اتمیک روی stockApplied.
+ * برای: انصراف/شکست در درگاه، سفارش رهاشده (cron)، خطای ساخت لینک پرداخت.
+ * سفارش پرداخت‌شده (SUCCESS) هرگز دست نمی‌خورد.
+ * @returns true اگر موجودی آزاد شد
+ */
+export async function failUnpaidOrder(db: TxRunner, orderId: string): Promise<boolean> {
+  return db.$transaction(async (tx) => {
+    const released = await tx.order.updateMany({
+      where: { id: orderId, paymentStatus: { not: 'SUCCESS' }, stockApplied: true },
+      data: { paymentStatus: 'FAILED', status: 'CANCELLED', stockApplied: false },
+    });
+    if (released.count) {
+      const items = await tx.orderItem.findMany({
+        where: { orderId },
+        select: { productId: true, variantId: true, quantity: true },
+      });
+      await applyStock(tx, items, 'increment');
+      return true;
+    }
+    await tx.order.updateMany({
+      where: { id: orderId, paymentStatus: 'PENDING' },
+      data: { paymentStatus: 'FAILED', status: 'CANCELLED' },
+    });
+    return false;
+  });
 }

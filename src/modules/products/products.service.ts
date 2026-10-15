@@ -9,6 +9,7 @@ import { SeoService } from '../seo/seo.service';
 import { PlanAccessService } from '../plans/plan-access.service';
 import { DigitalService } from '../digital/digital.service';
 import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
+import { syncVariantStock } from '../../common/utils/stock';
 
 @Injectable()
 export class ProductsService {
@@ -39,6 +40,7 @@ export class ProductsService {
     if (!variants?.length) return undefined;
     return {
       create: variants.map((v, i) => ({
+        // شناسه‌ی ارسالیِ کلاینت در ساخت نادیده گرفته می‌شود
         name: v.name,
         options: (v.options ?? undefined) as any,
         sku: v.sku,
@@ -51,13 +53,54 @@ export class ProductsService {
     };
   }
 
+  /**
+   * ذخیره‌ی تنوع‌ها بر اساس شناسه:
+   *  - تنوعِ دارای id موجود → به‌روزرسانی (موجودی فقط اگر فرستاده شده باشد؛
+   *    پنل موجودیِ دست‌نخورده را نمی‌فرستد تا فرمی که مدتی باز مانده، موجودیِ
+   *    کم‌شده با سفارش‌های این فاصله را با عدد قدیمی بازنویسی نکند)
+   *  - بدون id → ساخت
+   *  - تنوعی که در لیست نیست → حذف
+   * و در پایان موجودی محصول = جمع تنوع‌های فعال.
+   */
+  private async saveVariants(productId: string, variants: NonNullable<UpdateProductDto['variants']>) {
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.productVariant.findMany({ where: { productId }, select: { id: true } });
+      const known = new Set(existing.map((v) => v.id));
+      const keep = variants.filter((v) => v.id && known.has(v.id)).map((v) => v.id as string);
+      await tx.productVariant.deleteMany({ where: { productId, id: { notIn: keep } } });
+      for (const [i, v] of variants.entries()) {
+        const data = {
+          name: v.name,
+          sku: v.sku ?? null,
+          price: v.price ?? null,
+          sortOrder: v.sortOrder ?? i,
+          ...(v.options !== undefined ? { options: v.options as any } : {}),
+          ...(v.imageUrl !== undefined ? { imageUrl: v.imageUrl } : {}),
+          ...(v.isActive !== undefined ? { isActive: v.isActive } : {}),
+        };
+        if (v.id && known.has(v.id)) {
+          await tx.productVariant.update({
+            where: { id: v.id },
+            data: { ...data, ...(v.stock !== undefined ? { stock: v.stock } : {}) },
+          });
+        } else {
+          await tx.productVariant.create({ data: { ...data, productId, stock: v.stock ?? 0 } });
+        }
+      }
+      await syncVariantStock(tx, productId);
+    });
+  }
+
   async create(dto: CreateProductDto) {
     await this.assertWithinProductLimit();
     const { images, attributes, variants, ...rest } = dto;
     const created = await this.prisma.scoped.product.create({
       data: {
         ...rest,
-        stock: dto.stock ?? 0,
+        // محصول دارای تنوع: موجودی = جمع موجودی تنوع‌ها (نه عدد جدای فرم)
+        stock: variants?.length
+          ? variants.filter((v) => v.isActive !== false).reduce((n, v) => n + (v.stock ?? 0), 0)
+          : dto.stock ?? 0,
         status: dto.status ?? 'ACTIVE',
         images: images?.length
           ? {
@@ -102,6 +145,8 @@ export class ProductsService {
         images: { orderBy: { sortOrder: 'asc' }, take: 1 },
         category: true,
         brand: true,
+        // پنل: محصول تنوع‌دار موجودی‌اش را از تنوع‌ها می‌گیرد (ویرایش سریع ندارد)
+        _count: { select: { variants: { where: { isActive: true } } } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -130,8 +175,14 @@ export class ProductsService {
     const current = await this.findOne(id); // اطمینان از تعلق به همین tenant
 
     const { images, attributes, variants, ...rest } = dto;
+    // محصول دارای تنوع: موجودی از جمع تنوع‌ها می‌آید؛ عدد جدای فرم نادیده
+    const hasVariants = variants ? variants.length > 0 : current.variants.length > 0;
+    if (hasVariants) delete (rest as { stock?: number }).stock;
 
-    // برای سادگی: اگر images/attributes/variants آمد، قبلی‌ها را پاک و جایگزین کن
+    // تصاویر/ویژگی‌ها: اگر آمد، قبلی‌ها پاک و جایگزین می‌شوند.
+    // تنوع‌ها: به‌روزرسانی بر اساس شناسه (پایین‌تر) — نه حذف و ساخت دوباره.
+    if (variants) await this.saveVariants(id, variants);
+
     const updated = await this.prisma.scoped.product.update({
       where: { id },
       data: {
@@ -156,14 +207,6 @@ export class ProductsService {
                   name: a.name,
                   value: a.value,
                 })),
-              },
-            }
-          : {}),
-        ...(variants
-          ? {
-              variants: {
-                deleteMany: {},
-                ...this.variantCreate(variants),
               },
             }
           : {}),

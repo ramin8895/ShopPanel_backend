@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -28,6 +29,28 @@ import { DigitalService } from '../digital/digital.service';
 import { DIGITAL_STOCK } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { isCustomProduct, isPriceOnRequest } from '../../common/utils/catalog-settings';
+
+/**
+ * خطای «موجودی کافی نیست» با شناسه‌ی قلم، تا سبد/تسویه دقیقاً همان قلم را
+ * علامت بزند (و فقط پیامِ کلی نشان ندهد). HTTP 409.
+ */
+function outOfStock(
+  title: string,
+  productId: string,
+  variantId: string | null,
+  available: number,
+): ConflictException {
+  const left = Math.max(0, available);
+  return new ConflictException({
+    code: 'OUT_OF_STOCK',
+    productId,
+    variantId,
+    available: left,
+    message: left > 0
+      ? `از «${title}» فقط ${left.toLocaleString('fa-IR')} عدد موجود است؛ تعداد را در سبد اصلاح کنید`
+      : `«${title}» ناموجود شد؛ آن را از سبد خرید حذف کنید`,
+  });
+}
 
 @Injectable()
 export class StorefrontService {
@@ -1127,6 +1150,8 @@ export class StorefrontService {
         isCustom: isCustomProduct(p, catalog),
         available: stock > 0,
         stock,
+        /** موجودی برای تعداد درخواستی کافی است؟ (سبد تعداد را تا stock پایین می‌آورد) */
+        enough: stock >= qty,
         price: u.price,
         compareAtPrice: u.compareAtPrice,
         campaign: u.campaign
@@ -1267,9 +1292,7 @@ export class StorefrontService {
           );
         }
         if (!product.isDigital && variant.stock < item.quantity) {
-          throw new BadRequestException(
-            `موجودی «${product.title} - ${variant.name}» کافی نیست`,
-          );
+          throw outOfStock(`${product.title} - ${variant.name}`, product.id, variant.id, variant.stock);
         }
         const u = this.pricing.unit(campaigns, product, variant.price);
         return {
@@ -1287,9 +1310,7 @@ export class StorefrontService {
 
       // اقلام بدون تنوع: مثل قبل، موجودی و قیمت در سطح محصول
       if (!product.isDigital && product.stock < item.quantity) {
-        throw new BadRequestException(
-          `موجودی محصول «${product.title}» کافی نیست`,
-        );
+        throw outOfStock(product.title, product.id, null, product.stock);
       }
       const u = this.pricing.unit(campaigns, product);
       return {
@@ -1414,6 +1435,8 @@ export class StorefrontService {
     // موجودی نشت نکند. برای پرداخت‌در‌محل، همان لحظه‌ی ثبت کسر می‌شود.
     // ترب‌پی همیشه آنلاین است؛ در غیر این صورت زرین‌پال (اگر فعال باشد)
     const online = useTorobPay || (await this.payments.zarinpalEnabled(tenantId));
+    // موجودی همین حالا رزرو می‌شود، جز ترب‌پی که هنگام تأیید رزرو می‌کند
+    const reserveNow = !useTorobPay;
 
     // خرج‌کردن امتیاز: فقط برای مشتری وارد‌شده‌ای که خودِ همین سفارش را ثبت می‌کند.
     // ۱ امتیاز = ۱ تومان تخفیف. سقف = موجودی امتیاز و مبلغ سفارش.
@@ -1465,7 +1488,7 @@ export class StorefrontService {
           taxAmount,
           couponCode,
           discountAmount,
-          stockApplied: !online,
+          stockApplied: reserveNow,
           shippingAddress: addressJson,
           notes: dto.notes,
           ...(invoiceRequest
@@ -1487,10 +1510,14 @@ export class StorefrontService {
         select: { id: true, orderNumber: true, totalAmount: true, hasCustom: true, tenantId: true },
       });
 
-      // کم‌کردن موجودی فقط برای سفارش‌های پرداخت‌در‌محل
-      // اقلام دارای تنوع، موجودی‌شان در سطح variant کسر می‌شود
+      // رزرو موجودی همین حالا — هم پرداخت در محل، هم زرین‌پال.
+      // قبلاً سفارش آنلاین موجودی را فقط بعد از بازگشت از درگاه کم می‌کرد؛
+      // در فاصله‌ی پرداخت، همان آخرین عدد به نفر دوم (یا فروش حضوری) هم
+      // فروخته می‌شد و موجودی منفی می‌شد. حالا تا پرداخت تمام شود کالا برای
+      // این مشتری نگه داشته می‌شود؛ انصراف/شکست/رهاشدن (۳۰ دقیقه) آزادش می‌کند.
+      // ترب‌پی چرخه‌ی رزرو خودش را دارد (reserveFirst در TorobPayService).
       // strict: دو سفارش همزمان روی آخرین موجودی، موجودی را منفی نکنند
-      if (!online) {
+      if (reserveNow) {
         await applyStock(tx, lineItems, 'decrement', { strict: true });
       }
 
@@ -1529,10 +1556,19 @@ export class StorefrontService {
 
       return created;
     })
-      .catch((e) => {
+      .catch(async (e) => {
         if (e instanceof OutOfStockError) {
-          throw new BadRequestException(
-            'موجودی یکی از کالاها همین حالا تمام شد؛ سبد خرید را دوباره بررسی کنید',
+          // همین لحظه کسی آخرین عدد را برد → کدام قلم و چند عدد مانده
+          const p = products.find((x) => x.id === e.line.productId);
+          const v = e.line.variantId ? variants.find((x) => x.id === e.line.variantId) : undefined;
+          const fresh = e.line.variantId
+            ? await this.prisma.productVariant.findUnique({ where: { id: e.line.variantId }, select: { stock: true } })
+            : await this.prisma.product.findUnique({ where: { id: e.line.productId }, select: { stock: true } });
+          throw outOfStock(
+            v ? `${p?.title ?? ''} - ${v.name}` : p?.title ?? 'یکی از کالاها',
+            e.line.productId,
+            e.line.variantId,
+            fresh?.stock ?? 0,
           );
         }
         throw e;

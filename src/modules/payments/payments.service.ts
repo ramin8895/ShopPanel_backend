@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentGateway } from './gateways/payment-gateway.interface';
@@ -7,11 +7,13 @@ import { MockGateway } from './gateways/mock.gateway';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { resolveStoreBaseUrl } from '../../common/utils/store-url';
-import { applyStock } from '../../common/utils/stock';
+import { applyStock, failUnpaidOrder, OutOfStockError } from '../../common/utils/stock';
 import { TOROBPAY, TorobPayService } from './torobpay/torobpay.service';
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -90,13 +92,19 @@ export class PaymentsService {
     return { paymentUrl: result.paymentUrl };
   }
 
-  /** فقط سفارشی که هنوز PENDING است ناموفق می‌شود (پرداخت موفق را خراب نکن) */
+  /**
+   * سفارش پرداخت‌نشده ناموفق می‌شود و موجودیِ رزروشده‌اش آزاد (پرداخت موفق
+   * هرگز دست نمی‌خورد). منطق در failUnpaidOrder است تا cron رهاشده‌ها هم
+   * دقیقاً همین را انجام دهد.
+   */
   private async markFailed(orderId: string) {
-    await this.prisma.order.updateMany({
-      where: { id: orderId, paymentStatus: 'PENDING' },
-      data: { paymentStatus: 'FAILED', status: 'CANCELLED' },
-    });
+    await failUnpaidOrder(this.prisma, orderId);
     return this.prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+  }
+
+  /** ساخت لینک پرداخت شکست خورد → سفارش بسته و موجودی آزاد شود */
+  async abandonUnpaid(orderId: string) {
+    await failUnpaidOrder(this.prisma, orderId);
   }
 
   /** تأیید پرداخت پس از بازگشت از درگاه (زرین‌پال/تست). سفارش را به‌روز می‌کند. */
@@ -129,6 +137,28 @@ export class PaymentsService {
       return { ok: false, order: await this.markFailed(orderId) };
     }
     const gateway = this.gatewayFor(setting);
+
+    // موجودی باید قبل از verify در دست باشد. سفارش‌های جدید از لحظه‌ی ثبت
+    // رزرو دارند؛ این مسیر برای سفارش قدیمی (قبل از این تغییر) یا سفارشی است
+    // که cron رهاشده‌ها بسته و موجودی‌اش را آزاد کرده و مشتری دیر برگشته.
+    // اگر حالا موجود نیست، verify نمی‌کنیم: زرین‌پال پرداختِ تأییدنشده را
+    // خودکار به مشتری برمی‌گرداند — نه اینکه پول بگیریم و کالا نداشته باشیم.
+    if (!order.stockApplied) {
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          const c = await tx.order.updateMany({
+            where: { id: orderId, stockApplied: false, paymentStatus: { not: 'SUCCESS' } },
+            data: { stockApplied: true },
+          });
+          if (c.count) await applyStock(tx, order.items, 'decrement', { strict: true });
+        });
+      } catch (e) {
+        if (!(e instanceof OutOfStockError)) throw e;
+        this.logger.warn(`سفارش ${order.orderNumber}: موجودی هنگام بازگشت از درگاه تمام شده؛ verify انجام نشد`);
+        return { ok: false, reason: 'OUT_OF_STOCK' as const, order: await this.markFailed(orderId) };
+      }
+    }
+
     const verify = await gateway.verify({
       authority: isMock ? authority || '' : order.paymentAuthority || '',
       amount: Number(order.totalAmount),
@@ -151,10 +181,7 @@ export class PaymentsService {
         },
       });
       if (!claim.count) return null;
-      // برای سفارش‌های آنلاین موجودی هنگام ثبت کسر نشده است
-      if (!order.stockApplied) {
-        await applyStock(tx, order.items, 'decrement');
-      }
+      // موجودی قبلاً رزرو شده (هنگام ثبت سفارش یا بالای همین تابع)
       return tx.order.findUniqueOrThrow({ where: { id: orderId } });
     });
     if (!updated) {

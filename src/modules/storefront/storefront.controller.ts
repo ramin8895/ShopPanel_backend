@@ -444,12 +444,15 @@ export class StorefrontController {
     }
     const order = await this.storefront.createOrder(tenantId, dto, customerId);
     // اگر فروشگاه پرداخت آنلاین فعال دارد، لینک پرداخت هم برمی‌گردد
-    const pay = await this.payments.createForOrder(
-      tenantId,
-      order,
-      dto.phone,
-      dto.gateway,
-    );
+    let pay: { paymentUrl: string } | null;
+    try {
+      pay = await this.payments.createForOrder(tenantId, order, dto.phone, dto.gateway);
+    } catch (e) {
+      // درگاه لینک نداد (قطعی زرین‌پال و...) → سفارش بسته و موجودیِ رزروشده آزاد
+      // می‌شود؛ وگرنه کالا تا ابد برای سفارشی که هرگز پرداخت نمی‌شود نگه داشته می‌شد.
+      await this.payments.abandonUnpaid(order.id).catch(() => undefined);
+      throw e;
+    }
     // پرداخت در محل: سفارش همین حالا قطعی است → لینک فاکتور غیررسمی
     // کالای فایلی در سفارش دستی: صفحه‌ی دانلود (تا تأیید فروشنده «در انتظار» نشان می‌دهد)
     const downloadsUrl =
@@ -567,6 +570,8 @@ export class StorefrontController {
       oid: result.order.id,
     });
     if (result.order.paymentRefId) params.set('ref', result.order.paymentRefId);
+    // موجودی هنگام بازگشت تمام شده بود → verify نشد و زرین‌پال مبلغ را برمی‌گرداند
+    if ('reason' in result && result.reason === 'OUT_OF_STOCK') params.set('reason', 'out_of_stock');
     res.redirect(`${base}/payment/result?${params.toString()}`);
   }
 }
