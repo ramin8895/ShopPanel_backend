@@ -79,6 +79,35 @@ export class SubscriptionsService implements OnApplicationBootstrap {
     return 'start';
   }
 
+  /**
+   * تا وقتی اشتراکِ پولیِ یکی از سه پلن فعال است، خرید پلن پایین‌تر مجاز نیست
+   * (پرو ← شروع ...). قبلاً روزهای باقی‌مانده به نسبت قیمت تبدیل می‌شد و مثلاً
+   * ۲۴ روز پرو + ۱ ماه شروع می‌شد ۱۱۲ روز، که برای فروشنده گیج‌کننده است.
+   * پلن قدیمی (panel)، تریال و اشتراک منقضی مشمول نیستند. اعطای دستیِ ادمین
+   * (grantPlan) هم همچنان تبدیل را انجام می‌دهد.
+   */
+  private async assertNotDowngrade(tenantId: string, target: PlanSlug) {
+    const sub = await this.prisma.subscription.findUnique({
+      where: { tenantId },
+      select: { isTrial: true, status: true, expiresAt: true, plan: { select: { slug: true } } },
+    });
+    const current = sub?.plan?.slug;
+    if (
+      !sub ||
+      sub.isTrial ||
+      sub.status !== 'ACTIVE' ||
+      sub.expiresAt <= new Date() ||
+      !isPlanSlug(current)
+    ) {
+      return;
+    }
+    if (PLANS[target].rank >= PLANS[current].rank) return;
+    const until = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'long' }).format(sub.expiresAt);
+    throw new BadRequestException(
+      `${PLANS[current].name} تا ${until} فعال است. خرید پلن پایین‌تر (${PLANS[target].name}) بعد از پایان اشتراک ممکن است؛ تا آن موقع می‌توانید همین پلن را تمدید یا به پلن بالاتر ارتقا دهید.`,
+    );
+  }
+
   /** بسته‌های یک پلن (پنل قدیمی بدون پارامتر صدا می‌زند → پلن پیش‌فرض) */
   async getPackages(plan?: string) {
     const slug = isPlanSlug(plan) ? plan : await this.defaultPlan(this.cls.get<string>('tenantId'));
@@ -204,6 +233,7 @@ export class SubscriptionsService implements OnApplicationBootstrap {
       : await this.defaultPlan(tenantId);
     const pkg = findPlanPackage(plan, months);
     if (!pkg) throw new BadRequestException('بسته‌ی اشتراک نامعتبر است');
+    await this.assertNotDowngrade(tenantId, plan);
 
     const setting = await this.getPlatformPayment();
     if (!setting.enabled) {
