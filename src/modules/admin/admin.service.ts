@@ -5,6 +5,14 @@ import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { AuditService } from '../audit/audit.service';
 import { ImpersonationService } from '../auth/impersonation.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import {
+  DEFAULT_GATEWAY,
+  PAYMENT_GATEWAYS,
+  isPaymentGateway,
+  isSandboxMerchant,
+  normalizePaymentInput,
+  testGatewayConnection,
+} from '../payments/gateways/gateway.factory';
 
 type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'PENDING';
 const VALID_STATUS: TenantStatus[] = ['ACTIVE', 'SUSPENDED', 'PENDING'];
@@ -367,20 +375,28 @@ export class AdminService {
 
   // ───────────── درگاه پرداختِ پلتفرم (برای خرید اشتراک) ─────────────
 
-  /** تنظیمات درگاه پرداخت پلتفرم؛ اگر هنوز ثبت نشده، پیش‌فرض‌ها را برمی‌گرداند. */
+  /**
+   * تنظیمات درگاه پرداخت پلتفرم؛ اگر هنوز ثبت نشده، پیش‌فرض‌ها را برمی‌گرداند.
+   * `gateways` فهرست درگاه‌های قابل انتخاب برای فرم ادمین است و
+   * `sandbox` وقتی true است که مرچنت تستیِ زیبال («zibal») ثبت شده — در این حالت
+   * پرداخت واقعی نیست و نباید روی production فعال بماند.
+   */
   async getPaymentSetting() {
     const s = await this.prisma.platformPaymentSetting.findUnique({
       where: { id: 'platform' },
     });
-    return (
-      s ?? {
-        id: 'platform',
-        gateway: 'ZARINPAL',
-        merchantId: null,
-        enabled: false,
-        testMode: true,
-      }
-    );
+    const setting = s ?? {
+      id: 'platform',
+      gateway: DEFAULT_GATEWAY as string,
+      merchantId: null as string | null,
+      enabled: false,
+      testMode: true,
+    };
+    return {
+      ...setting,
+      gateways: PAYMENT_GATEWAYS,
+      sandbox: !setting.testMode && isSandboxMerchant(setting.gateway, setting.merchantId),
+    };
   }
 
   async updatePaymentSetting(
@@ -392,17 +408,52 @@ export class AdminService {
     },
     actor?: AuthUser,
   ) {
+    const current = await this.prisma.platformPaymentSetting.findUnique({
+      where: { id: 'platform' },
+    });
+    const next = normalizePaymentInput(data, {
+      gateway: current?.gateway ?? DEFAULT_GATEWAY,
+      merchantId: current?.merchantId ?? null,
+      enabled: current?.enabled ?? false,
+      testMode: current?.testMode ?? true,
+    });
     const saved = await this.prisma.platformPaymentSetting.upsert({
       where: { id: 'platform' },
-      create: { id: 'platform', ...data },
-      update: data,
+      create: { id: 'platform', ...next },
+      update: next,
     });
     await this.logAction(actor, 'platform.payment.update', 'platform', {
       gateway: saved.gateway,
       enabled: saved.enabled,
       testMode: saved.testMode,
     });
-    return saved;
+    return {
+      ...saved,
+      gateways: PAYMENT_GATEWAYS,
+      sandbox: !saved.testMode && isSandboxMerchant(saved.gateway, saved.merchantId),
+    };
+  }
+
+  /**
+   * تست اتصال درگاه پلتفرم با مرچنت ذخیره‌شده (یا مقدار ارسالی، بدون ذخیره).
+   * یک درخواست پرداخت ۱۰٬۰۰۰ تومانی ثبت می‌کند و رها می‌کند؛ پولی گرفته نمی‌شود.
+   * تا وقتی زیبال حساب را تأیید نکرده باشد «درگاه هنوز فعال نیست» برمی‌گردد.
+   */
+  async testPaymentSetting(data: { gateway?: string; merchantId?: string }) {
+    const s = await this.prisma.platformPaymentSetting.findUnique({
+      where: { id: 'platform' },
+    });
+    const gateway = data.gateway ?? s?.gateway ?? DEFAULT_GATEWAY;
+    if (!isPaymentGateway(gateway)) {
+      throw new BadRequestException('درگاه نامعتبر است');
+    }
+    const merchantId = data.merchantId?.trim() || s?.merchantId;
+    const base = this.config.get<string>('PUBLIC_BASE_URL') || 'http://localhost:4000';
+    return {
+      gateway,
+      sandbox: isSandboxMerchant(gateway, merchantId),
+      ...(await testGatewayConnection(gateway, merchantId, `${base}/api/subscriptions/payment/test`)),
+    };
   }
 
   // ───────────── پلن‌ها ─────────────

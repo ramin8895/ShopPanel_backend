@@ -4,7 +4,16 @@ import {
   HttpStatus,
   Injectable,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  DEFAULT_GATEWAY,
+  PAYMENT_GATEWAYS,
+  isPaymentGateway,
+  isSandboxMerchant,
+  normalizePaymentInput,
+  testGatewayConnection,
+} from '../payments/gateways/gateway.factory';
 import { PlanAccessService } from '../plans/plan-access.service';
 import { ClsService } from 'nestjs-cls';
 import { SmsService } from '../sms/sms.service';
@@ -38,6 +47,7 @@ export class SettingsService {
     private readonly sms: SmsService,
     private readonly access: PlanAccessService,
     private readonly customOrders: CustomOrdersService,
+    private readonly config: ConfigService,
   ) {}
 
   /**
@@ -193,9 +203,19 @@ export class SettingsService {
     const existing = await this.prisma.paymentSetting.findUnique({
       where: { tenantId },
     });
-    return (
-      existing ?? { tenantId, gateway: 'ZARINPAL', enabled: false, testMode: true }
-    );
+    const setting = existing ?? {
+      tenantId,
+      gateway: DEFAULT_GATEWAY as string,
+      merchantId: null as string | null,
+      enabled: false,
+      testMode: true,
+    };
+    return {
+      ...setting,
+      // درگاه‌های قابل انتخاب برای فرم تنظیمات
+      gateways: PAYMENT_GATEWAYS,
+      sandbox: !setting.testMode && isSandboxMerchant(setting.gateway, setting.merchantId),
+    };
   }
 
   async updatePayment(data: {
@@ -205,11 +225,40 @@ export class SettingsService {
     testMode?: boolean;
   }) {
     const tenantId = this.cls.get<string>('tenantId');
-    return this.prisma.paymentSetting.upsert({
+    const current = await this.prisma.paymentSetting.findUnique({
       where: { tenantId },
-      create: { tenantId, ...data },
-      update: data,
     });
+    const next = normalizePaymentInput(data, {
+      gateway: current?.gateway ?? DEFAULT_GATEWAY,
+      merchantId: current?.merchantId ?? null,
+      enabled: current?.enabled ?? false,
+      testMode: current?.testMode ?? true,
+    });
+    const saved = await this.prisma.paymentSetting.upsert({
+      where: { tenantId },
+      create: { tenantId, ...next },
+      update: next,
+    });
+    return {
+      ...saved,
+      gateways: PAYMENT_GATEWAYS,
+      sandbox: !saved.testMode && isSandboxMerchant(saved.gateway, saved.merchantId),
+    };
+  }
+
+  /** تست اتصال درگاه فروشگاه — فقط یک درخواست پرداخت ثبت و رها می‌شود، پولی گرفته نمی‌شود */
+  async testPayment(data: { gateway?: string; merchantId?: string }) {
+    const tenantId = this.cls.get<string>('tenantId');
+    const s = await this.prisma.paymentSetting.findUnique({ where: { tenantId } });
+    const gateway = data.gateway ?? s?.gateway ?? DEFAULT_GATEWAY;
+    if (!isPaymentGateway(gateway)) throw new BadRequestException('درگاه نامعتبر است');
+    const merchantId = data.merchantId?.trim() || s?.merchantId;
+    const base = this.config.get<string>('PUBLIC_BASE_URL') || 'http://localhost:4000';
+    return {
+      gateway,
+      sandbox: isSandboxMerchant(gateway, merchantId),
+      ...(await testGatewayConnection(gateway, merchantId, `${base}/api/storefront/payment/verify`)),
+    };
   }
 
   /** پروفایل کاربر */

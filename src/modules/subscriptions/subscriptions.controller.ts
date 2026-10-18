@@ -12,6 +12,7 @@ import { Response } from 'express';
 import { IsIn, IsInt, IsOptional } from 'class-validator';
 import { PLAN_SLUGS, PlanSlug } from '../plans/plans.config';
 import { SubscriptionsService } from './subscriptions.service';
+import { parseGatewayCallback } from '../payments/gateways/gateway.factory';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 import { Public } from '../../common/decorators/auth.decorators';
 
@@ -74,10 +75,11 @@ export class SubscriptionsController {
   @Get('payment/verify/:token')
   async verify(
     @Param('token') token: string,
-    @Query('Status') status: string,
-    @Query('Authority') authority: string,
+    @Query() query: Record<string, string>,
     @Res() res: Response,
   ) {
+    // زرین‌پال: Authority/Status · زیبال: trackId/success
+    const { authority, status } = parseGatewayCallback(query);
     const redirect = await this.subscriptions.verifyAndRedirect(
       token,
       status,

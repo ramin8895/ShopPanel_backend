@@ -375,8 +375,8 @@ export class StorefrontService {
         select: { taxPercent: true },
       }),
     ]);
-    const [zarinpal, torobpay, invoice] = await Promise.all([
-      this.payments.zarinpalEnabled(tenantId),
+    const [onlineGateway, torobpay, invoice] = await Promise.all([
+      this.payments.onlineGateway(tenantId),
       this.torobpay.isEnabled(tenantId),
       this.invoices.publicOptions(tenantId),
     ]);
@@ -391,8 +391,11 @@ export class StorefrontService {
       invoice,
       // درگاه‌های قابل انتخاب. ترب‌پی فقط وقتی نمایش داده شود که
       // GET /storefront/payment/torobpay/eligible?amount=… برای مبلغ نهایی true بدهد.
+      // zarinpal: «پرداخت آنلاین فعال است» (نام قدیمی، با هر درگاهی true می‌شود)
+      // gateway: نام درگاه آنلاین فعال (ZARINPAL | ZIBAL) برای برچسب دکمه
       payment: {
-        zarinpal,
+        zarinpal: !!onlineGateway,
+        gateway: onlineGateway,
         torobpay,
         torobpayMinAmount: 20_000,
       },

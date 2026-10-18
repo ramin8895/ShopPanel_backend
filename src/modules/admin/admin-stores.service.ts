@@ -18,6 +18,7 @@ import { RESERVED_SUBDOMAINS } from '../tenants/tenants.service';
 import { normalizeIranMobile } from '../settings/settings.service';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { DEFAULT_GATEWAY, normalizePaymentInput } from '../payments/gateways/gateway.factory';
 import {
   BulkStatusDto,
   BulkTrialDto,
@@ -368,10 +369,12 @@ export class AdminStoresService {
         await tx.paymentSetting.create({
           data: {
             tenantId: tenant.id,
-            gateway: dto.payment.gateway || 'ZARINPAL',
-            merchantId: dto.payment.merchantId?.trim() || null,
-            enabled: dto.payment.enabled ?? false,
-            testMode: dto.payment.testMode ?? true,
+            ...normalizePaymentInput(dto.payment, {
+              gateway: DEFAULT_GATEWAY,
+              merchantId: null,
+              enabled: false,
+              testMode: true,
+            }),
           },
         });
       }
@@ -556,7 +559,7 @@ export class AdminStoresService {
       owner: tenant.owner,
       settings: s ?? null,
       payment: pay ?? {
-        gateway: 'ZARINPAL',
+        gateway: DEFAULT_GATEWAY as string,
         merchantId: null,
         enabled: false,
         testMode: true,
@@ -671,16 +674,12 @@ export class AdminStoresService {
   async updatePayment(id: string, dto: PaymentInputDto, actor: AuthUser) {
     await this.getTenantOr404(id);
     const current = await this.prisma.paymentSetting.findUnique({ where: { tenantId: id } });
-    const next = {
-      gateway: dto.gateway ?? current?.gateway ?? 'ZARINPAL',
-      merchantId:
-        dto.merchantId !== undefined ? dto.merchantId.trim() || null : current?.merchantId ?? null,
-      enabled: dto.enabled ?? current?.enabled ?? false,
-      testMode: dto.testMode ?? current?.testMode ?? true,
-    };
-    if (next.enabled && !next.testMode && !next.merchantId) {
-      throw new BadRequestException('برای درگاه واقعی، مرچنت‌کد زرین‌پال را وارد کنید');
-    }
+    const next = normalizePaymentInput(dto, {
+      gateway: current?.gateway ?? DEFAULT_GATEWAY,
+      merchantId: current?.merchantId ?? null,
+      enabled: current?.enabled ?? false,
+      testMode: current?.testMode ?? true,
+    });
     const saved = await this.prisma.paymentSetting.upsert({
       where: { tenantId: id },
       create: { tenantId: id, ...next },

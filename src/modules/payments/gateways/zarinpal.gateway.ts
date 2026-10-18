@@ -52,7 +52,11 @@ export class ZarinpalGateway implements PaymentGateway {
     const code = json?.data?.code;
     // 100 = موفق، 101 = قبلاً تأیید شده
     if (code === 100 || code === 101) {
-      return { success: true, refId: String(json.data.ref_id) };
+      return {
+        success: true,
+        refId: String(json.data.ref_id),
+        alreadyVerified: code === 101,
+      };
     }
     return { success: false };
   }

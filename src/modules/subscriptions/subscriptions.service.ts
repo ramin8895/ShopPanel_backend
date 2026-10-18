@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ZarinpalGateway } from '../payments/gateways/zarinpal.gateway';
+import { createGateway, DEFAULT_GATEWAY } from '../payments/gateways/gateway.factory';
 import { PlanAccessService } from '../plans/plan-access.service';
 import {
   LEGACY_MONTHLY_PRICE,
@@ -183,7 +183,7 @@ export class SubscriptionsService implements OnApplicationBootstrap {
     });
     return (
       s ?? {
-        gateway: 'ZARINPAL',
+        gateway: DEFAULT_GATEWAY as string,
         merchantId: null as string | null,
         enabled: false,
         testMode: true,
@@ -232,7 +232,7 @@ export class SubscriptionsService implements OnApplicationBootstrap {
     // توکن در «مسیر» می‌آید نه کوئری، تا زرین‌پال بتواند بی‌ابهام
     // ?Authority=..&Status=.. را به انتهای آدرس بازگشت اضافه کند.
     const callbackUrl = `${this.apiBase()}/api/subscriptions/payment/verify/${token}`;
-    const gateway = new ZarinpalGateway(setting.merchantId);
+    const gateway = createGateway(setting.gateway, setting.merchantId);
     const { paymentUrl } = await gateway.request({
       orderId: tenantId,
       amount: pkg.price,
@@ -279,11 +279,24 @@ export class SubscriptionsService implements OnApplicationBootstrap {
     let refId = 'TEST-' + Date.now();
     if (!setting.testMode) {
       if (!authority || !setting.merchantId) return failed;
-      const gateway = new ZarinpalGateway(setting.merchantId);
-      const result = await gateway.verify({ authority, amount });
+      const gateway = createGateway(setting.gateway, setting.merchantId);
+      // orderId = tenantId (هنگام request همین فرستاده شد) تا trackId پرداخت
+      // یک فروشگاه دیگر با همان مبلغ روی این توکن replay نشود
+      const result = await gateway.verify({ authority, amount, orderId: tenantId });
       if (!result.success) return failed;
-      gatewayName = 'ZARINPAL';
+      gatewayName = setting.gateway;
       refId = result.refId ?? authority;
+
+      // بازگشت تکراری (رفرش/باز کردن دوباره‌ی لینک) → اشتراک دوباره تمدید نشود
+      if (result.alreadyVerified) {
+        const done = await this.prisma.payment.findFirst({
+          where: { gateway: gatewayName, refId, status: 'SUCCESS' },
+          select: { id: true },
+        });
+        if (done) {
+          return `${panel}/dashboard/subscription?status=ok&months=${months}${plan ? `&plan=${plan}` : ''}`;
+        }
+      }
     }
 
     const sub = await this.grantPlan(tenantId, plan, months);

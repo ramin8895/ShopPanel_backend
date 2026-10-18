@@ -23,6 +23,7 @@ const fmt = (n: number) => Math.round(Number(n)).toLocaleString('fa-IR');
 /** برچسب فارسی درگاه برای پیامک فروشنده */
 const GATEWAY_FA: Record<string, string> = {
   ZARINPAL: 'زرین‌پال',
+  ZIBAL: 'زیبال',
   TOROBPAY: 'ترب‌پی (اقساطی)',
   TEST: 'درگاه تست',
 };

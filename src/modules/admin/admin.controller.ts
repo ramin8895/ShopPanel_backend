@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -17,6 +18,7 @@ import {
   IsOptional,
   IsNumber,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { AdminService } from './admin.service';
@@ -32,10 +34,16 @@ class SetStatusDto {
 }
 
 class UpdatePlatformPaymentDto {
+  /** ZARINPAL | ZIBAL */
   @IsOptional() @IsString() gateway?: string;
-  @IsOptional() @IsString() merchantId?: string;
+  @IsOptional() @IsString() @MaxLength(100) merchantId?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsBoolean() testMode?: boolean;
+}
+
+class TestPlatformPaymentDto {
+  @IsOptional() @IsString() gateway?: string;
+  @IsOptional() @IsString() @MaxLength(100) merchantId?: string;
 }
 
 class CreatePlanDto {
@@ -116,6 +124,13 @@ export class AdminController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.admin.updatePaymentSetting(dto, user);
+  }
+
+  /** تست اتصال درگاه (مرچنت ذخیره‌شده یا مقدار ارسالی) — پولی گرفته نمی‌شود */
+  @Post('payment-settings/test')
+  @HttpCode(200)
+  testPaymentSettings(@Body() dto: TestPlatformPaymentDto) {
+    return this.admin.testPaymentSetting(dto);
   }
 
   // ───────────── پلن‌ها ─────────────

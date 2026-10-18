@@ -74,9 +74,15 @@ class UpdateTorobPayDto {
   @IsOptional() @IsString() @Length(0, 500) password?: string;
 }
 
-class UpdatePaymentDto {
+class TestPaymentDto {
   @IsOptional() @IsString() gateway?: string;
-  @IsOptional() @IsString() merchantId?: string;
+  @IsOptional() @IsString() @Length(0, 100) merchantId?: string;
+}
+
+class UpdatePaymentDto {
+  /** ZARINPAL | ZIBAL */
+  @IsOptional() @IsString() gateway?: string;
+  @IsOptional() @IsString() @Length(0, 100) merchantId?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsBoolean() testMode?: boolean;
 }
@@ -121,6 +127,14 @@ export class SettingsController {
   @Patch('settings/payment')
   updatePayment(@Body() dto: UpdatePaymentDto) {
     return this.settingsService.updatePayment(dto);
+  }
+
+  // تست اتصال درگاه (مرچنت ذخیره‌شده یا ارسالی) — پولی گرفته نمی‌شود
+  @UseGuards(TenantOwnershipGuard)
+  @Post('settings/payment/test')
+  @HttpCode(200)
+  testPayment(@Body() dto: TestPaymentDto) {
+    return this.settingsService.testPayment(dto);
   }
 
   // ترب‌پی (خرید اعتباری) — اسرار مرچنت جابه‌جایی پول است → در جانشینی مسدود

@@ -2,7 +2,7 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentGateway } from './gateways/payment-gateway.interface';
-import { ZarinpalGateway } from './gateways/zarinpal.gateway';
+import { createGateway, DEFAULT_GATEWAY } from './gateways/gateway.factory';
 import { MockGateway } from './gateways/mock.gateway';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -39,22 +39,25 @@ export class PaymentsService {
     if (setting.testMode || !setting.merchantId) {
       return new MockGateway(this.apiBase());
     }
-    if (setting.gateway === 'ZARINPAL') {
-      return new ZarinpalGateway(setting.merchantId);
-    }
-    throw new BadRequestException('درگاه پشتیبانی نمی‌شود');
+    return createGateway(setting.gateway, setting.merchantId);
   }
 
-  /** زرین‌پال (یا درگاه تست) برای این فروشگاه فعال است؟ */
+  /** پرداخت آنلاین (زرین‌پال/زیبال یا درگاه تست) برای این فروشگاه فعال است؟ */
   async zarinpalEnabled(tenantId: string) {
     const setting = await this.getSetting(tenantId);
     return !!setting?.enabled;
   }
 
+  /** نام درگاه آنلاین فعال فروشگاه (ZARINPAL | ZIBAL) یا null اگر آنلاین خاموش است */
+  async onlineGateway(tenantId: string): Promise<string | null> {
+    const setting = await this.getSetting(tenantId);
+    return setting?.enabled ? setting.gateway || DEFAULT_GATEWAY : null;
+  }
+
   /**
    * برای سفارش تراکنش می‌سازد و paymentUrl برمی‌گرداند.
    *  - gateway=TOROBPAY → ترب‌پی (خرید اعتباری)
-   *  - در غیر این صورت اگر زرین‌پال فعال باشد → زرین‌پال/تست
+   *  - در غیر این صورت اگر درگاه آنلاین (زرین‌پال/زیبال) فعال باشد → همان/تست
    *  - وگرنه null (پرداخت در محل/دستی)
    */
   async createForOrder(
@@ -71,8 +74,14 @@ export class PaymentsService {
     if (!setting?.enabled) return null;
 
     const gateway = this.gatewayFor(setting);
+    // زرین‌پال: از مسیر فرانت فروشگاه (رفتار قبلی، دست نخورده). زیبال پارامترهای
+    // دیگری برمی‌گرداند (trackId/success) و باید مستقیم به API برگردد که خودش
+    // بعد از verify به صفحه‌ی نتیجه‌ی فروشگاه ریدایرکت می‌کند.
     const base = await this.storeBaseUrl(tenantId);
-    const callbackUrl = `${base}/payment/verify?orderId=${order.id}`;
+    const callbackUrl =
+      setting.gateway === 'ZIBAL' && !setting.testMode
+        ? `${this.apiBase()}/api/storefront/payment/verify?orderId=${order.id}`
+        : `${base}/payment/verify?orderId=${order.id}`;
     const result = await gateway.request({
       orderId: order.id,
       amount: Number(order.totalAmount),
@@ -136,7 +145,14 @@ export class PaymentsService {
     if (!isMock && authority && authority !== order.paymentAuthority) {
       return { ok: false, order: await this.markFailed(orderId) };
     }
-    const gateway = this.gatewayFor(setting);
+    // درگاهی که این سفارش با آن ساخته شد (اگر فروشنده بین request و بازگشت درگاه را عوض کرده باشد)
+    const gateway = this.gatewayFor({
+      ...setting,
+      gateway:
+        order.paymentGateway && order.paymentGateway !== 'TEST'
+          ? order.paymentGateway
+          : setting.gateway,
+    });
 
     // موجودی باید قبل از verify در دست باشد. سفارش‌های جدید از لحظه‌ی ثبت
     // رزرو دارند؛ این مسیر برای سفارش قدیمی (قبل از این تغییر) یا سفارشی است
@@ -162,6 +178,7 @@ export class PaymentsService {
     const verify = await gateway.verify({
       authority: isMock ? authority || '' : order.paymentAuthority || '',
       amount: Number(order.totalAmount),
+      orderId: order.id,
     });
 
     if (!verify.success) {

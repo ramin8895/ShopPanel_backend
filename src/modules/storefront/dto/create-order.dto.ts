@@ -63,8 +63,8 @@ export class CreateStorefrontOrderDto {
    * TOROBPAY نیاز به province/city/postalCode دارد.
    */
   @IsOptional()
-  @IsIn(['ZARINPAL', 'TOROBPAY'])
-  gateway?: 'ZARINPAL' | 'TOROBPAY';
+  @IsIn(['ZARINPAL', 'ZIBAL', 'TOROBPAY'])
+  gateway?: 'ZARINPAL' | 'ZIBAL' | 'TOROBPAY';
 
   @IsOptional()
   @IsString()

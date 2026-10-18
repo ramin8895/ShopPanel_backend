@@ -16,11 +16,15 @@ export interface PaymentRequestResult {
 export interface PaymentVerifyInput {
   authority: string;
   amount: number; // به تومان
+  /** شناسه‌ی سفارش ثبت‌شده هنگام request؛ اگر درگاه آن را برگرداند باید یکی باشد (زیبال) */
+  orderId?: string;
 }
 
 export interface PaymentVerifyResult {
   success: boolean;
   refId?: string; // کد رهگیری پرداخت موفق
+  /** این تراکنش پیش‌تر تأیید شده بود (verify تکراری) — برای جلوگیری از اعمال دوباره */
+  alreadyVerified?: boolean;
 }
 
 export interface PaymentGateway {

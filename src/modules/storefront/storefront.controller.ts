@@ -17,6 +17,7 @@ import { Response } from 'express';
 import { StorefrontService } from './storefront.service';
 import { CustomerAuthService } from './customer-auth.service';
 import { PaymentsService } from '../payments/payments.service';
+import { parseGatewayCallback } from '../payments/gateways/gateway.factory';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
@@ -557,10 +558,11 @@ export class StorefrontController {
   @Get('payment/verify')
   async paymentVerify(
     @Query('orderId') orderId: string,
-    @Query('Authority') authority: string,
-    @Query('Status') status: string,
+    @Query() query: Record<string, string>,
     @Res() res: Response,
   ) {
+    // زرین‌پال: Authority/Status · زیبال: trackId/success
+    const { authority, status } = parseGatewayCallback(query);
     const result = await this.payments.verifyOrder(orderId, authority, status);
     const base = await this.payments.storeBaseUrl(result.order.tenantId);
     const params = new URLSearchParams({
