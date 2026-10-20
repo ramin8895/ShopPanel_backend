@@ -27,6 +27,7 @@ import {
   CurrentUser,
   AuthUser,
 } from '../../common/decorators/current-user.decorator';
+import { SystemStatsService } from './system-stats.service';
 
 class SetStatusDto {
   @IsIn(['ACTIVE', 'SUSPENDED', 'PENDING'])
@@ -71,11 +72,13 @@ class UpdatePlanDto {
 @Roles('SUPER_ADMIN')
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
-
+constructor(
+  private readonly adminService: AdminService,
+  private readonly systemStatsService: SystemStatsService,
+) {}
   @Get('overview')
   overview() {
-    return this.admin.overview();
+    return this.adminService.overview();
   }
 
   @Get('stores')
@@ -85,12 +88,12 @@ export class AdminController {
     @Query('subscription') subscription?: string,
     @Query('plan') plan?: string,
   ) {
-    return this.admin.listStores({ search, status, subscription, plan });
+    return this.adminService.listStores({ search, status, subscription, plan });
   }
 
   @Get('stores/:id')
   store(@Param('id') id: string) {
-    return this.admin.getStore(id);
+    return this.adminService.getStore(id);
   }
 
   @Patch('stores/:id/status')
@@ -99,13 +102,13 @@ export class AdminController {
     @Body() dto: SetStatusDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.admin.setStatus(id, dto.status, user);
+    return this.adminService.setStatus(id, dto.status, user);
   }
 
   /** لینک یک‌بارمصرف ورود به داشبورد این فروشگاه */
   @Post('stores/:id/impersonate')
   impersonate(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.admin.impersonate(id, user);
+    return this.adminService.impersonate(id, user);
   }
 
   // تمدید اشتراک (POST stores/:id/subscription) به AdminStoresController منتقل شد
@@ -115,7 +118,7 @@ export class AdminController {
 
   @Get('payment-settings')
   getPaymentSettings() {
-    return this.admin.getPaymentSetting();
+    return this.adminService.getPaymentSetting();
   }
 
   @Patch('payment-settings')
@@ -123,26 +126,26 @@ export class AdminController {
     @Body() dto: UpdatePlatformPaymentDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.admin.updatePaymentSetting(dto, user);
+    return this.adminService.updatePaymentSetting(dto, user);
   }
 
   /** تست اتصال درگاه (مرچنت ذخیره‌شده یا مقدار ارسالی) — پولی گرفته نمی‌شود */
   @Post('payment-settings/test')
   @HttpCode(200)
   testPaymentSettings(@Body() dto: TestPlatformPaymentDto) {
-    return this.admin.testPaymentSetting(dto);
+    return this.adminService.testPaymentSetting(dto);
   }
 
   // ───────────── پلن‌ها ─────────────
 
   @Get('plans')
   plans() {
-    return this.admin.listPlans();
+    return this.adminService.listPlans();
   }
 
   @Post('plans')
   createPlan(@Body() dto: CreatePlanDto, @CurrentUser() user: AuthUser) {
-    return this.admin.createPlan(dto, user);
+    return this.adminService.createPlan(dto, user);
   }
 
   @Patch('plans/:id')
@@ -151,44 +154,50 @@ export class AdminController {
     @Body() dto: UpdatePlanDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.admin.updatePlan(id, dto, user);
+    return this.adminService.updatePlan(id, dto, user);
   }
 
   @Delete('plans/:id')
   deletePlan(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.admin.deletePlan(id, user);
+    return this.adminService.deletePlan(id, user);
   }
 
   // ───────────── درآمد پلتفرم ─────────────
 
   @Get('revenue')
   revenue() {
-    return this.admin.revenue();
+    return this.adminService.revenue();
   }
 
   // ───────────── لاگ ممیزی ─────────────
 
   @Get('audit')
   audit() {
-    return this.admin.auditList();
+    return this.adminService.auditList();
   }
 
   // ───────────── لاگ خطاها ─────────────
 
   @Get('error-logs')
   errorLogs(@Query('status') status?: string) {
-    return this.admin.listErrorLogs({
+    return this.adminService.listErrorLogs({
       status: status ? Number(status) : undefined,
     });
   }
 
   @Get('error-logs/stats')
   errorStats() {
-    return this.admin.errorStats();
+    return this.adminService.errorStats();
   }
 
   @Delete('error-logs')
   clearErrorLogs(@CurrentUser() user: AuthUser) {
-    return this.admin.clearErrorLogs(user);
+    return this.adminService.clearErrorLogs(user);
   }
+  // ─── System Stats ───────────────────────────────────────────────
+@Get('system-stats')
+async getSystemStats() {
+  return this.systemStatsService.getStats();
+}
+
 }
