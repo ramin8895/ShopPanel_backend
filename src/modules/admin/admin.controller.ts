@@ -31,7 +31,7 @@ import { SystemStatsService } from './system-stats.service';
 
 class SetStatusDto {
   @IsIn(['ACTIVE', 'SUSPENDED', 'PENDING'])
-  status: 'ACTIVE' | 'SUSPENDED' | 'PENDING';
+  status!: 'ACTIVE' | 'SUSPENDED' | 'PENDING';
 }
 
 class UpdatePlatformPaymentDto {
@@ -48,14 +48,13 @@ class TestPlatformPaymentDto {
 }
 
 class CreatePlanDto {
-  @IsString() @IsNotEmpty() name: string;
-  @IsString() @IsNotEmpty() slug: string;
-  @IsNumber() @Min(0) priceMonthly: number;
-  @IsOptional() @IsNumber() @Min(0) priceYearly?: number;
-  @IsOptional() @IsInt() @Min(0) productLimit?: number | null;
-  @IsOptional() @IsBoolean() customDomainAllowed?: boolean;
-  @IsOptional() @IsBoolean() isActive?: boolean;
-  @IsOptional() @IsArray() @IsString({ each: true }) features?: string[];
+  @IsString() @IsNotEmpty() name!: string;
+  @IsString() @IsNotEmpty() slug!: string;
+  @IsNumber() @Min(0) priceMonthly!: number;
+  @IsString() @IsOptional() description?: string;
+  @IsNumber() @IsOptional() @Min(0) setupFee?: number;
+  @IsBoolean() @IsOptional() isActive?: boolean;
+  @IsArray() @IsOptional() features?: string[];
 }
 
 class UpdatePlanDto {
