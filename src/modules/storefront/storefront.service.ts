@@ -25,6 +25,7 @@ import { InvoicesService } from '../invoices/invoices.service';
 import { SeoService } from '../seo/seo.service';
 import { trackingAllowedForHost } from '../seo/seo.types';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
+import { normalizeSliderSettings, safeLink } from '../../common/utils/slider-settings';
 import { DigitalService } from '../digital/digital.service';
 import { DIGITAL_STOCK } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
@@ -579,19 +580,38 @@ export class StorefrontService {
   }
 
   async getHome(tenantId: string) {
-    const [slides, categories, discounted, newestRaw, rawSections] =
+    const now = new Date();
+    const [slidesRaw, sliderRow, categories, discounted, newestRaw, rawSections] =
       await Promise.all([
         this.prisma.slide.findMany({
-          where: { tenantId, isActive: true },
+          where: {
+            tenantId,
+            isActive: true,
+            // زمان‌بندی: خارج از بازه‌ی شروع/پایان نمایش داده نمی‌شود
+            AND: [
+              { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+              { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
+            ],
+          },
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
           select: {
             id: true,
             imageUrl: true,
+            mobileImageUrl: true,
+            altText: true,
             title: true,
             subtitle: true,
             link: true,
             ctaText: true,
+            openInNewTab: true,
+            textPosition: true,
+            textTone: true,
+            overlay: true,
           },
+        }),
+        this.prisma.tenant.findUnique({
+          where: { id: tenantId },
+          select: { sliderSettings: true },
         }),
         this.prisma.category.findMany({
           where: { tenantId, parentId: null },
@@ -623,7 +643,11 @@ export class StorefrontService {
     const newest = await this.cards(tenantId, newestRaw);
     const sections = await this.enrichSections(tenantId, rawSections, discounted);
 
-    return { slides, categories, discounted, newest, sections };
+    // لینک اسلایدهای قدیمی ممکن است javascript: و … باشد؛ همین‌جا خنثی می‌شود
+    const slides = slidesRaw.map((sl) => ({ ...sl, link: safeLink(sl.link) }));
+    const sliderSettings = normalizeSliderSettings(sliderRow?.sliderSettings);
+
+    return { slides, sliderSettings, categories, discounted, newest, sections };
   }
 
   /**

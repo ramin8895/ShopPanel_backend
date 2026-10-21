@@ -6,10 +6,11 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { SlidesService } from './slides.service';
-import { CreateSlideDto, UpdateSlideDto } from './dto/slide.dto';
+import { CreateSlideDto, ReorderSlidesDto, UpdateSlideDto } from './dto/slide.dto';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 
 @UseGuards(TenantOwnershipGuard)
@@ -25,6 +26,27 @@ export class SlidesController {
   @Get()
   findAll() {
     return this.slidesService.findAll();
+  }
+
+  // ⚠️ مسیرهای ثابت باید قبل از ':id' بیایند وگرنه «settings» به‌جای id گرفته می‌شود
+  @Get('settings')
+  getSettings() {
+    return this.slidesService.getSettings();
+  }
+
+  @Put('settings')
+  updateSettings(@Body() body: Record<string, unknown>) {
+    return this.slidesService.updateSettings(body);
+  }
+
+  @Post('reorder')
+  reorder(@Body() dto: ReorderSlidesDto) {
+    return this.slidesService.reorder(dto);
+  }
+
+  @Post(':id/duplicate')
+  duplicate(@Param('id') id: string) {
+    return this.slidesService.duplicate(id);
   }
 
   @Get(':id')

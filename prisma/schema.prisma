@@ -126,6 +126,8 @@ model Tenant {
   status        TenantStatus @default(PENDING)
   logoUrl       String?
   themeSettings Json?
+  /// تنظیمات اسلایدر صفحه‌ی اصلی (حالت، پخش خودکار، چیدمان…) — نگاه کن به slider-settings.ts
+  sliderSettings Json?
   /// چک‌لیست راه‌اندازی: { dismissedAt?, visitedStoreAt?, completedAt? }
   onboarding    Json?
   createdAt     DateTime     @default(now())
@@ -463,13 +465,23 @@ model Slide {
   id        String   @id @default(uuid())
   tenantId  String
   tenant    Tenant   @relation(fields: [tenantId], references: [id])
-  imageUrl  String // تصویر اسلاید
+  imageUrl  String // تصویر اسلاید (دسکتاپ)
   title     String? // عنوان روی اسلاید
   subtitle  String? // زیرعنوان
   link      String? // مقصد دکمه/کلیک (مثلا /product/abc یا https://...)
   ctaText   String? // متن دکمه
   isActive  Boolean  @default(true)
   sortOrder Int      @default(0)
+
+  // ───── اسلایدر حرفه‌ای (۱۴۰۵/۰۷) — همه اختیاری؛ null = رفتار قبلی ─────
+  mobileImageUrl String? // تصویر جدا برای موبایل (برش‌خورده‌ی مناسب صفحه‌ی کوچک)
+  altText        String? // متن جایگزین تصویر (دسترس‌پذیری/سئو)
+  textPosition   String   @default("start") // start | center | end — جای متن روی تصویر
+  textTone       String   @default("light") // light (متن روشن روی تصویر تیره) | dark
+  overlay        Int      @default(85) // شدت پرده‌ی تیره‌ی زیر متن، ۰ تا ۱۰۰
+  openInNewTab   Boolean  @default(false)
+  startsAt       DateTime? // شروع نمایش (زمان‌بندی)
+  endsAt         DateTime? // پایان نمایش
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
