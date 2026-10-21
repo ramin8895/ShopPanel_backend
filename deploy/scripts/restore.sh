@@ -56,12 +56,17 @@ trap cleanup EXIT
 if [[ -z "${DATABASE_URL:-}" && -f "$BACKEND_DIR/.env" ]]; then
   DATABASE_URL="$(grep -E '^DATABASE_URL=' "$BACKEND_DIR/.env" | head -n1 | cut -d= -f2-)"
   DATABASE_URL="${DATABASE_URL%\"}"; DATABASE_URL="${DATABASE_URL#\"}"
+  DATABASE_URL="${DATABASE_URL%\'}"; DATABASE_URL="${DATABASE_URL#\'}"
 fi
 [[ -n "${DATABASE_URL:-}" ]] || fail "DATABASE_URL پیدا نشد."
 
+# libpq (psql/pg_restore) پارامتر ?schema=public مخصوص Prisma را نمی‌شناسد و
+# با «invalid URI query parameter: "schema"» خطا می‌دهد؛ مثل backup.sh حذفش می‌کنیم.
+DATABASE_URL="${DATABASE_URL%%\?*}"
+
 # جایگزینی نام دیتابیس در انتهای URL با دیتابیس مقصد
-TARGET_URL="$(echo "$DATABASE_URL" | sed -E "s#/[^/?]+(\?|\$)#/$TARGET_DB\1#")"
-ADMIN_URL="$(echo "$DATABASE_URL"  | sed -E "s#/[^/?]+(\?|\$)#/postgres\1#")"
+TARGET_URL="$(echo "$DATABASE_URL" | sed -E "s#/[^/]+\$#/$TARGET_DB#")"
+ADMIN_URL="$(echo "$DATABASE_URL"  | sed -E "s#/[^/]+\$#/postgres#")"
 
 log "ساخت دیتابیس تازه: $TARGET_DB"
 psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$TARGET_DB\";"
