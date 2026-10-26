@@ -19,6 +19,7 @@ import { CustomerAuthService } from './customer-auth.service';
 import { PaymentsService } from '../payments/payments.service';
 import { parseGatewayCallback } from '../payments/gateways/gateway.factory';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
+import { DigiPayService } from '../payments/digipay/digipay.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
@@ -55,6 +56,7 @@ export class StorefrontController {
     private readonly customerAuth: CustomerAuthService,
     private readonly payments: PaymentsService,
     private readonly torobpay: TorobPayService,
+    private readonly digipay: DigiPayService,
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
@@ -535,6 +537,33 @@ export class StorefrontController {
     if (result.reason === 'out_of_stock') params.set('reason', result.reason);
     if (result.order.paymentRefId) params.set('ref', result.order.paymentRefId);
     // شناسه‌ی سفارش (uuid غیرقابل‌حدس): وضعیت در حالت pending، مبلغ و لینک فاکتور
+    params.set('oid', result.order.id);
+    res.redirect(303, `${base}/payment/result?${params.toString()}`);
+  }
+
+  /**
+   * بازگشت از دیجی‌پی — مرورگر مشتری با POST (amount, providerId, trackingCode,
+   * type, result) به این آدرس می‌آید. بعد از verify مشتری به صفحه‌ی نتیجه‌ی
+   * فروشگاه هدایت می‌شود (303). نتیجه‌ی callback قابل جعل است؛ تعیین‌کننده verify سرور است.
+   */
+  @Post('payment/digipay/return')
+  @HttpCode(303)
+  async digipayReturn(
+    @Query('orderId') orderId: string,
+    @Body() body: Record<string, any>,
+    @Res() res: Response,
+  ) {
+    const id = orderId || body?.providerId || '';
+    const result = await this.digipay.handleReturn(id, body ?? {});
+    const base = await this.payments.storeBaseUrl(result.order.tenantId);
+    const params = new URLSearchParams({
+      order: String(result.order.orderNumber),
+      // pending = نتیجه هنوز نامعلوم (cron تا چند دقیقه‌ی دیگر قطعی می‌کند)
+      status: result.ok ? 'ok' : result.reason === 'pending' ? 'pending' : 'failed',
+      gateway: 'digipay',
+    });
+    if (result.reason === 'out_of_stock') params.set('reason', 'out_of_stock');
+    if (result.order.paymentRefId) params.set('ref', result.order.paymentRefId);
     params.set('oid', result.order.id);
     res.redirect(303, `${base}/payment/result?${params.toString()}`);
   }

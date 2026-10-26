@@ -152,8 +152,17 @@ export class CustomerAuthService {
       where: {
         tenantId,
         customerId,
-        // سفارش‌هایی که به درگاه رفتند و پرداخت نشدند، برای مشتری هم نمایش داده نمی‌شوند
-        NOT: { paymentStatus: 'FAILED', paymentGateway: { not: null } },
+        // سفارش‌هایی که به درگاه رفتند و پرداخت نشدند، برای مشتری هم نمایش داده نمی‌شوند:
+        //  - FAILED: انصراف/شکست (موجودی آزاد شده)
+        //  - PENDING آنلاین: هنوز در درگاه است یا مشتری بدون برگشتن رفته (تا cron ببندد)؛
+        //    تا پرداخت نشده «سفارش» حساب نمی‌شود. ترب‌پی چرخه‌ی «در حال بررسی» خودش را دارد.
+        NOT: [
+          { paymentStatus: 'FAILED', paymentGateway: { not: null } },
+          {
+            paymentStatus: 'PENDING',
+            AND: [{ paymentGateway: { not: null } }, { paymentGateway: { not: 'TOROBPAY' } }],
+          },
+        ],
       },
       orderBy: { createdAt: 'desc' },
       select: {

@@ -33,6 +33,7 @@ const GATEWAY_FA: Record<string, string> = {
   ZARINPAL: 'آنلاین (زرین‌پال)',
   ZIBAL: 'آنلاین (زیبال)',
   TOROBPAY: 'اقساطی (ترب‌پی)',
+  DIGIPAY: 'آنلاین (دیجی‌پی)',
   TEST: 'آنلاین (درگاه تست)',
 };
 

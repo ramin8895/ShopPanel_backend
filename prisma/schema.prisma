@@ -575,6 +575,8 @@ model Order {
   // TOKEN_ISSUED → VERIFIED (W_FOR_SETTLE) → SETTLED | REVERTED | CANCELED
   paymentState       String?
   paymentSettledAt   DateTime?
+  // داده‌های اضافه‌ی درگاه (دیجی‌پی: {type, trackingCode, callbackAt, ...})
+  paymentMeta        Json?
   trackingCode       String? // کد رهگیری پست/مرسوله
   stockApplied       Boolean       @default(false) // آیا موجودی برای این سفارش کسر شده؟
   pointsUsed         Int           @default(0) // امتیاز خرج‌شده در این سفارش (تخفیف)
@@ -829,7 +831,7 @@ model PaymentProvider {
   id          String    @id @default(uuid())
   tenantId    String
   tenant      Tenant    @relation(fields: [tenantId], references: [id])
-  provider    String // TOROBPAY | SNAPPPAY
+  provider    String // TOROBPAY | DIGIPAY | SNAPPPAY
   enabled     Boolean   @default(false)
   credentials String? // JSON رمزشده: {clientId, clientSecret, username, password}
   lastError   String? // آخرین خطای اتصال (برای نمایش در پنل)

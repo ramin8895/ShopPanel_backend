@@ -4,6 +4,7 @@ import { SmsService } from '../sms/sms.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import { TorobPayService, TOROBPAY } from '../payments/torobpay/torobpay.service';
+import { DigiPayService, DIGIPAY } from '../payments/digipay/digipay.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { applyStock, failUnpaidOrder } from '../../common/utils/stock';
 import { DigitalService } from '../digital/digital.service';
@@ -31,6 +32,7 @@ export class OrdersService {
     private readonly sms: SmsService,
     private readonly config: ConfigService,
     private readonly torobpay: TorobPayService,
+    private readonly digipay: DigiPayService,
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
@@ -244,6 +246,10 @@ export class OrdersService {
     if (cancelling && order.paymentGateway === TOROBPAY) {
       await this.torobpay.refundOnCancel(order.id);
     }
+    // دیجی‌پی: لغو سفارش پرداخت‌شده = بازگشت وجه؛ اگر دیجی‌پی رد کند خطا می‌دهد و سفارش لغو نمی‌شود
+    if (cancelling && order.paymentGateway === DIGIPAY) {
+      await this.digipay.refundOnCancel(order.id);
+    }
 
     let updated;
     if (cancelling) {
@@ -274,6 +280,17 @@ export class OrdersService {
     // فروش لغو شد → فاکتور رسمی معتبرش هم ابطال می‌شود (سند فروشِ انجام‌نشده)
     if (cancelling) {
       await this.invoices.cancelForOrder(order.id);
+    }
+
+    // دیجی‌پی (خرید اعتباری): با ارسال/تحویل سفارش، تحویل کالا به دیجی‌پی اعلام می‌شود
+    // (idempotent؛ اگر نشد، cron تطبیق دوباره تلاش می‌کند)
+    if (
+      !cancelling &&
+      statusChanged &&
+      order.paymentGateway === DIGIPAY &&
+      (dto.status === 'SHIPPED' || dto.status === 'DELIVERED')
+    ) {
+      void this.digipay.deliverIfDue(order.id).catch(() => undefined);
     }
 
     // اعلان پیامکی تغییر وضعیت به مشتری (fire-and-forget)
@@ -315,8 +332,14 @@ export class OrdersService {
     const stale = await this.prisma.order.findMany({
       where: {
         paymentStatus: 'PENDING',
-        // ترب‌پی چرخه‌ی خودش را دارد و cron تطبیق TorobPayService آن را می‌بندد
-        AND: [{ paymentGateway: { not: null } }, { paymentGateway: { not: TOROBPAY } }],
+        // ترب‌پی چرخه‌ی خودش را دارد و cron تطبیق TorobPayService آن را می‌بندد.
+        // دیجی‌پی هم وقتی verify در جریان است (VERIFYING) با cron خودش حل می‌شود؛
+        // بستن این سفارش‌ها اینجا ممکن بود پرداخت تأییدشده را لغو کند.
+        AND: [
+          { paymentGateway: { not: null } },
+          { paymentGateway: { not: TOROBPAY } },
+          { NOT: { paymentGateway: DIGIPAY, paymentState: 'VERIFYING' } },
+        ],
         createdAt: { lt: cutoff },
       },
       select: { id: true },

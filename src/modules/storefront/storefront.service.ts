@@ -19,6 +19,7 @@ import {
   TOROBPAY,
   TorobPayService,
 } from '../payments/torobpay/torobpay.service';
+import { DIGIPAY, DigiPayService } from '../payments/digipay/digipay.service';
 import { applyStock, OutOfStockError } from '../../common/utils/stock';
 import { PricingService } from '../campaigns/pricing.service';
 import { InvoicesService } from '../invoices/invoices.service';
@@ -63,6 +64,7 @@ export class StorefrontService {
     private readonly notifications: NotificationsService,
     private readonly payments: PaymentsService,
     private readonly torobpay: TorobPayService,
+    private readonly digipay: DigiPayService,
     private readonly pricing: PricingService,
     private readonly invoices: InvoicesService,
     private readonly seo: SeoService,
@@ -376,9 +378,10 @@ export class StorefrontService {
         select: { taxPercent: true },
       }),
     ]);
-    const [onlineGateway, torobpay, invoice] = await Promise.all([
+    const [onlineGateway, torobpay, digipay, invoice] = await Promise.all([
       this.payments.onlineGateway(tenantId),
       this.torobpay.isEnabled(tenantId),
+      this.digipay.isEnabled(tenantId),
       this.invoices.publicOptions(tenantId),
     ]);
     return {
@@ -399,6 +402,8 @@ export class StorefrontService {
         gateway: onlineGateway,
         torobpay,
         torobpayMinAmount: 20_000,
+        // دیجی‌پی: نیاز به eligible ندارد؛ صفحه‌ی خودش گزینه‌ها را نشان می‌دهد
+        digipay,
       },
     };
   }
@@ -1432,6 +1437,13 @@ export class StorefrontService {
     if (useTorobPay) {
       TorobPayService.validateCheckout({ ...dto, postalCode });
     }
+    const useDigiPay = dto.gateway === DIGIPAY;
+    if (useDigiPay) {
+      DigiPayService.validateCheckout(dto);
+      if (!(await this.digipay.isEnabled(tenantId))) {
+        throw new BadRequestException('پرداخت با دیجی‌پی برای این فروشگاه فعال نیست');
+      }
+    }
     const addressJson =
       dto.address || dto.province || dto.city || postalCode
         ? {
@@ -1461,7 +1473,7 @@ export class StorefrontService {
     // و فقط بعد از پرداخت موفق (در verify) کسر می‌شود تا با پرداخت‌های ناتمام
     // موجودی نشت نکند. برای پرداخت‌در‌محل، همان لحظه‌ی ثبت کسر می‌شود.
     // ترب‌پی همیشه آنلاین است؛ در غیر این صورت زرین‌پال (اگر فعال باشد)
-    const online = useTorobPay || (await this.payments.zarinpalEnabled(tenantId));
+    const online = useTorobPay || useDigiPay || (await this.payments.zarinpalEnabled(tenantId));
     // موجودی همین حالا رزرو می‌شود، جز ترب‌پی که هنگام تأیید رزرو می‌کند
     const reserveNow = !useTorobPay;
 

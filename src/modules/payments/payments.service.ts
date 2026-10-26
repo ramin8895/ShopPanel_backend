@@ -9,6 +9,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { resolveStoreBaseUrl } from '../../common/utils/store-url';
 import { applyStock, failUnpaidOrder, OutOfStockError } from '../../common/utils/stock';
 import { TOROBPAY, TorobPayService } from './torobpay/torobpay.service';
+import { DIGIPAY, DigiPayService } from './digipay/digipay.service';
 
 @Injectable()
 export class PaymentsService {
@@ -20,6 +21,7 @@ export class PaymentsService {
     private readonly loyalty: LoyaltyService,
     private readonly notifications: NotificationsService,
     private readonly torobpay: TorobPayService,
+    private readonly digipay: DigiPayService,
   ) {}
 
   private apiBase() {
@@ -69,19 +71,20 @@ export class PaymentsService {
     if (gatewayChoice === TOROBPAY) {
       return this.torobpay.startPayment(order.id);
     }
+    if (gatewayChoice === DIGIPAY) {
+      return this.digipay.startPayment(order.id);
+    }
 
     const setting = await this.getSetting(tenantId);
     if (!setting?.enabled) return null;
 
     const gateway = this.gatewayFor(setting);
-    // زرین‌پال: از مسیر فرانت فروشگاه (رفتار قبلی، دست نخورده). زیبال پارامترهای
-    // دیگری برمی‌گرداند (trackId/success) و باید مستقیم به API برگردد که خودش
-    // بعد از verify به صفحه‌ی نتیجه‌ی فروشگاه ریدایرکت می‌کند.
+    // زرین‌پال و زیبال هر دو دامنه‌ی callbackUrl را با دامنه‌ی ثبت‌شده‌ی درگاه
+    // فروشنده (دامنه‌ی فروشگاه) تطبیق می‌دهند، پس بازگشت همیشه به دامنه‌ی خود
+    // فروشگاه است و route فرانت (/payment/verify) همه‌ی پارامترها
+    // (Authority/Status یا trackId/success) را به API می‌رساند.
     const base = await this.storeBaseUrl(tenantId);
-    const callbackUrl =
-      setting.gateway === 'ZIBAL' && !setting.testMode
-        ? `${this.apiBase()}/api/storefront/payment/verify?orderId=${order.id}`
-        : `${base}/payment/verify?orderId=${order.id}`;
+    const callbackUrl = `${base}/payment/verify?orderId=${order.id}`;
     const result = await gateway.request({
       orderId: order.id,
       amount: Number(order.totalAmount),
@@ -125,6 +128,9 @@ export class PaymentsService {
     if (!order) throw new NotFoundException('سفارش پیدا نشد');
     if (order.paymentGateway === TOROBPAY) {
       throw new BadRequestException('این سفارش با ترب‌پی پرداخت می‌شود');
+    }
+    if (order.paymentGateway === DIGIPAY) {
+      throw new BadRequestException('این سفارش با دیجی‌پی پرداخت می‌شود');
     }
 
     // قبلاً پرداخت شده

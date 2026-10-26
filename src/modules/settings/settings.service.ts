@@ -19,6 +19,7 @@ import { ClsService } from 'nestjs-cls';
 import { SmsService } from '../sms/sms.service';
 import { normalizeCatalogSettings } from '../../common/utils/catalog-settings';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
+import { resolveStoreBaseUrl } from '../../common/utils/store-url';
 
 /** ارقام فارسی/عربی → انگلیسی و حذف فاصله/خط تیره؛ +98 و 0098 → 0 */
 export function normalizeIranMobile(raw: string): string {
@@ -253,11 +254,16 @@ export class SettingsService {
     const gateway = data.gateway ?? s?.gateway ?? DEFAULT_GATEWAY;
     if (!isPaymentGateway(gateway)) throw new BadRequestException('درگاه نامعتبر است');
     const merchantId = data.merchantId?.trim() || s?.merchantId;
-    const base = this.config.get<string>('PUBLIC_BASE_URL') || 'http://localhost:4000';
+    // callback باید دقیقاً مثل پرداخت واقعی (PaymentsService.createForOrder) ساخته شود؛
+    // زرین‌پال دامنه‌ی callback را با دامنه‌ی ثبت‌شده‌ی ترمینال تطبیق می‌دهد، پس برای
+    // فروشگاه با دامنه‌ی اختصاصی باید همان دامنه‌ی فروشگاه باشد، نه api.nexcart.ir.
+    // (زرین‌پال و زیبال، هر دو: {دامنه‌ی فروشگاه}/payment/verify)
+    const callbackUrl = `${await resolveStoreBaseUrl(this.prisma, this.config, tenantId)}/payment/verify`;
     return {
       gateway,
       sandbox: isSandboxMerchant(gateway, merchantId),
-      ...(await testGatewayConnection(gateway, merchantId, `${base}/api/storefront/payment/verify`)),
+      callbackUrl,
+      ...(await testGatewayConnection(gateway, merchantId, callbackUrl)),
     };
   }
 

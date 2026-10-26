@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { SettingsService } from './settings.service';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
+import { DigiPayService } from '../payments/digipay/digipay.service';
 import { ClsService } from 'nestjs-cls';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 import { NoImpersonation } from '../../common/decorators/auth.decorators';
@@ -74,6 +75,17 @@ class UpdateTorobPayDto {
   @IsOptional() @IsString() @Length(0, 500) password?: string;
 }
 
+class UpdateDigiPayDto {
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  // خالی = مقدار ذخیره‌شده‌ی قبلی (اسرار هیچ‌وقت به فرانت برنمی‌گردند)
+  @IsOptional() @IsString() @Length(0, 200) clientId?: string;
+  @IsOptional() @IsString() @Length(0, 500) clientSecret?: string;
+  @IsOptional() @IsString() @Length(0, 200) username?: string;
+  @IsOptional() @IsString() @Length(0, 500) password?: string;
+  /** محیط آزمایشی دیجی‌پی (uat) */
+  @IsOptional() @IsBoolean() sandbox?: boolean;
+}
+
 class TestPaymentDto {
   @IsOptional() @IsString() gateway?: string;
   @IsOptional() @IsString() @Length(0, 100) merchantId?: string;
@@ -92,6 +104,7 @@ export class SettingsController {
   constructor(
     private readonly settingsService: SettingsService,
     private readonly torobpay: TorobPayService,
+    private readonly digipay: DigiPayService,
     private readonly cls: ClsService,
   ) {}
 
@@ -158,6 +171,29 @@ export class SettingsController {
   @HttpCode(200)
   testTorobPay() {
     return this.torobpay.testConnection(this.cls.get<string>('tenantId'));
+  }
+
+  // دیجی‌پی — اسرار مرچنت جابه‌جایی پول است → در جانشینی مسدود
+  @UseGuards(TenantOwnershipGuard)
+  @Get('settings/payment/digipay')
+  getDigiPay() {
+    return this.digipay.publicSettings(this.cls.get<string>('tenantId'));
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @NoImpersonation()
+  @RequiresFeature('DIGIPAY')
+  @Patch('settings/payment/digipay')
+  updateDigiPay(@Body() dto: UpdateDigiPayDto) {
+    return this.digipay.saveSettings(this.cls.get<string>('tenantId'), dto);
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @RequiresFeature('DIGIPAY')
+  @Post('settings/payment/digipay/test')
+  @HttpCode(200)
+  testDigiPay() {
+    return this.digipay.testConnection(this.cls.get<string>('tenantId'));
   }
 
   // پروفایل نیاز به tenant ندارد، فقط کاربر لاگین‌شده
