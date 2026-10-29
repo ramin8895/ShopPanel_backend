@@ -807,17 +807,32 @@ model PlatformPaymentSetting {
   updatedAt  DateTime @updatedAt
 }
 
+// هر ردیف = یک بازدید صفحه (page view) از ویترین. ربات‌ها ثبت نمی‌شوند.
+// IP و User-Agent ذخیره نمی‌شود؛ visitorId یک شناسه‌ی تصادفیِ مرورگر است (برای شمارش بازدیدکننده‌ی یکتا).
 model StorefrontVisit {
   id        String   @id @default(uuid())
   tenantId  String
   tenant    Tenant   @relation(fields: [tenantId], references: [id])
   path      String
   referrer  String?
-  userAgent String?
+  userAgent String? // دیگر پر نمی‌شود (قدیمی)
   createdAt DateTime @default(now())
+
+  kind         String  @default("OTHER") // HOME | PRODUCT | CATEGORY | BLOG | PAGE | OTHER
+  productId    String? // برای kind=PRODUCT (بدون FK: با حذف محصول آمار پاک نشود)
+  categoryId   String? // برای CATEGORY و PRODUCT (دسته‌ی محصول در لحظه‌ی بازدید)
+  visitorId    String? // شناسه‌ی ناشناس مرورگر
+  sessionId    String? // شناسه‌ی نشست (sessionStorage)
+  isEntry      Boolean @default(false) // اولین صفحه‌ی نشست = ورود
+  source       String? // فقط برای ورود: direct | search | social | compare | ads | referral
+  referrerHost String? // دامنه‌ی ارجاع‌دهنده (فقط ورود)
+  device       String? // mobile | tablet | desktop
 
   @@index([tenantId])
   @@index([tenantId, createdAt])
+  @@index([tenantId, kind, createdAt])
+  @@index([tenantId, productId, createdAt])
+  @@index([tenantId, categoryId, createdAt])
 }
 
 // ====================================

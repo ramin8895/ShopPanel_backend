@@ -1,10 +1,14 @@
 import { Module } from '@nestjs/common';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsController } from './analytics.controller';
+import { TrafficController } from './traffic.controller';
+import { TrafficStorefrontController } from './traffic-storefront.controller';
+import { TrafficReportService } from './traffic-report.service';
+import { TrafficTrackService } from './traffic-track.service';
 
 @Module({
-  controllers: [AnalyticsController],
-  providers: [AnalyticsService],
+  controllers: [AnalyticsController, TrafficController, TrafficStorefrontController],
+  providers: [AnalyticsService, TrafficReportService, TrafficTrackService],
   exports: [AnalyticsService],
 })
 export class AnalyticsModule {}
