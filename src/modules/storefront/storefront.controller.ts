@@ -20,6 +20,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { parseGatewayCallback } from '../payments/gateways/gateway.factory';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
 import { DigiPayService } from '../payments/digipay/digipay.service';
+import { SnappPayService } from '../payments/snappay/snappay.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
@@ -57,6 +58,7 @@ export class StorefrontController {
     private readonly payments: PaymentsService,
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
+    private readonly snappay: SnappPayService,
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
@@ -561,6 +563,38 @@ export class StorefrontController {
       // pending = نتیجه هنوز نامعلوم (cron تا چند دقیقه‌ی دیگر قطعی می‌کند)
       status: result.ok ? 'ok' : result.reason === 'pending' ? 'pending' : 'failed',
       gateway: 'digipay',
+    });
+    if (result.reason === 'out_of_stock') params.set('reason', 'out_of_stock');
+    if (result.order.paymentRefId) params.set('ref', result.order.paymentRefId);
+    params.set('oid', result.order.id);
+    res.redirect(303, `${base}/payment/result?${params.toString()}`);
+  }
+
+  /**
+   * صلاحیت اسنپ‌پی برای مبلغ نهایی (تومان). عنوان و توضیح داینامیک‌اند و طبق
+   * قرارداد اسنپ‌پی باید بدون تغییر نمایش داده شوند؛ eligible=false → گزینه پنهان.
+   */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Get('payment/snappay/eligible')
+  async snappayEligible(@Headers('x-store-host') host: string, @Query('amount') amount: string) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.snappay.eligible(tenantId, Number(amount));
+  }
+
+  /**
+   * بازگشت از اسنپ‌پی — مرورگر مشتری با POST (transactionId, state, amount[ریال])
+   * به این آدرسِ بدون query می‌آید (باید با آدرس ثبت‌شده نزد اسنپ‌پی یکی باشد).
+   * بعد از verify/settle مشتری به صفحه‌ی نتیجه‌ی فروشگاه هدایت می‌شود (303).
+   */
+  @Post('payment/snappay/return')
+  @HttpCode(303)
+  async snappayReturn(@Body() body: Record<string, any>, @Res() res: Response) {
+    const result = await this.snappay.handleReturn(body ?? {});
+    const base = await this.payments.storeBaseUrl(result.order.tenantId);
+    const params = new URLSearchParams({
+      order: String(result.order.orderNumber),
+      status: result.ok ? 'ok' : result.reason === 'pending' ? 'pending' : 'failed',
+      gateway: 'snappay',
     });
     if (result.reason === 'out_of_stock') params.set('reason', 'out_of_stock');
     if (result.order.paymentRefId) params.set('ref', result.order.paymentRefId);

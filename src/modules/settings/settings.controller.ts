@@ -10,6 +10,7 @@ import {
 import { SettingsService } from './settings.service';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
 import { DigiPayService } from '../payments/digipay/digipay.service';
+import { SnappPayService } from '../payments/snappay/snappay.service';
 import { ClsService } from 'nestjs-cls';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 import { NoImpersonation } from '../../common/decorators/auth.decorators';
@@ -86,6 +87,17 @@ class UpdateDigiPayDto {
   @IsOptional() @IsBoolean() sandbox?: boolean;
 }
 
+class UpdateSnappPayDto {
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  /** آدرس API که اسنپ‌پی همراه مشخصات می‌دهد (استیج/پروداکشن) */
+  @IsOptional() @IsString() @Length(0, 200) baseUrl?: string;
+  // خالی = مقدار ذخیره‌شده‌ی قبلی (اسرار هیچ‌وقت به فرانت برنمی‌گردند)
+  @IsOptional() @IsString() @Length(0, 200) clientId?: string;
+  @IsOptional() @IsString() @Length(0, 500) clientSecret?: string;
+  @IsOptional() @IsString() @Length(0, 200) username?: string;
+  @IsOptional() @IsString() @Length(0, 500) password?: string;
+}
+
 class TestPaymentDto {
   @IsOptional() @IsString() gateway?: string;
   @IsOptional() @IsString() @Length(0, 100) merchantId?: string;
@@ -105,6 +117,7 @@ export class SettingsController {
     private readonly settingsService: SettingsService,
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
+    private readonly snappay: SnappPayService,
     private readonly cls: ClsService,
   ) {}
 
@@ -194,6 +207,29 @@ export class SettingsController {
   @HttpCode(200)
   testDigiPay() {
     return this.digipay.testConnection(this.cls.get<string>('tenantId'));
+  }
+
+  // اسنپ‌پی — اسرار مرچنت جابه‌جایی پول است → در جانشینی مسدود
+  @UseGuards(TenantOwnershipGuard)
+  @Get('settings/payment/snappay')
+  getSnappPay() {
+    return this.snappay.publicSettings(this.cls.get<string>('tenantId'));
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @NoImpersonation()
+  @RequiresFeature('SNAPPPAY')
+  @Patch('settings/payment/snappay')
+  updateSnappPay(@Body() dto: UpdateSnappPayDto) {
+    return this.snappay.saveSettings(this.cls.get<string>('tenantId'), dto);
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @RequiresFeature('SNAPPPAY')
+  @Post('settings/payment/snappay/test')
+  @HttpCode(200)
+  testSnappPay() {
+    return this.snappay.testConnection(this.cls.get<string>('tenantId'));
   }
 
   // پروفایل نیاز به tenant ندارد، فقط کاربر لاگین‌شده

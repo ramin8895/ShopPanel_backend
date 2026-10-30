@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 import { TorobPayService } from './torobpay/torobpay.service';
 import { DigiPayService } from './digipay/digipay.service';
+import { SnappPayService } from './snappay/snappay.service';
 import { LoyaltyModule } from '../loyalty/loyalty.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 
@@ -11,7 +12,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
  */
 @Module({
   imports: [LoyaltyModule, NotificationsModule],
-  providers: [PaymentsService, TorobPayService, DigiPayService],
-  exports: [PaymentsService, TorobPayService, DigiPayService],
+  providers: [PaymentsService, TorobPayService, DigiPayService, SnappPayService],
+  exports: [PaymentsService, TorobPayService, DigiPayService, SnappPayService],
 })
 export class PaymentsModule {}

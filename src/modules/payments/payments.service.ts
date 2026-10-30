@@ -10,6 +10,7 @@ import { resolveStoreBaseUrl } from '../../common/utils/store-url';
 import { applyStock, failUnpaidOrder, OutOfStockError } from '../../common/utils/stock';
 import { TOROBPAY, TorobPayService } from './torobpay/torobpay.service';
 import { DIGIPAY, DigiPayService } from './digipay/digipay.service';
+import { SNAPPPAY, SnappPayService } from './snappay/snappay.service';
 
 @Injectable()
 export class PaymentsService {
@@ -22,6 +23,7 @@ export class PaymentsService {
     private readonly notifications: NotificationsService,
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
+    private readonly snappay: SnappPayService,
   ) {}
 
   private apiBase() {
@@ -73,6 +75,9 @@ export class PaymentsService {
     }
     if (gatewayChoice === DIGIPAY) {
       return this.digipay.startPayment(order.id);
+    }
+    if (gatewayChoice === SNAPPPAY) {
+      return this.snappay.startPayment(order.id);
     }
 
     const setting = await this.getSetting(tenantId);
@@ -131,6 +136,9 @@ export class PaymentsService {
     }
     if (order.paymentGateway === DIGIPAY) {
       throw new BadRequestException('این سفارش با دیجی‌پی پرداخت می‌شود');
+    }
+    if (order.paymentGateway === SNAPPPAY) {
+      throw new BadRequestException('این سفارش با اسنپ‌پی پرداخت می‌شود');
     }
 
     // قبلاً پرداخت شده

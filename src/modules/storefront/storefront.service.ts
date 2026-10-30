@@ -20,6 +20,7 @@ import {
   TorobPayService,
 } from '../payments/torobpay/torobpay.service';
 import { DIGIPAY, DigiPayService } from '../payments/digipay/digipay.service';
+import { SNAPPPAY, SnappPayService } from '../payments/snappay/snappay.service';
 import { applyStock, OutOfStockError } from '../../common/utils/stock';
 import { PricingService } from '../campaigns/pricing.service';
 import { InvoicesService } from '../invoices/invoices.service';
@@ -65,6 +66,7 @@ export class StorefrontService {
     private readonly payments: PaymentsService,
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
+    private readonly snappay: SnappPayService,
     private readonly pricing: PricingService,
     private readonly invoices: InvoicesService,
     private readonly seo: SeoService,
@@ -378,10 +380,11 @@ export class StorefrontService {
         select: { taxPercent: true },
       }),
     ]);
-    const [onlineGateway, torobpay, digipay, invoice] = await Promise.all([
+    const [onlineGateway, torobpay, digipay, snappay, invoice] = await Promise.all([
       this.payments.onlineGateway(tenantId),
       this.torobpay.isEnabled(tenantId),
       this.digipay.isEnabled(tenantId),
+      this.snappay.isEnabled(tenantId),
       this.invoices.publicOptions(tenantId),
     ]);
     return {
@@ -404,6 +407,9 @@ export class StorefrontService {
         torobpayMinAmount: 20_000,
         // دیجی‌پی: نیاز به eligible ندارد؛ صفحه‌ی خودش گزینه‌ها را نشان می‌دهد
         digipay,
+        // اسنپ‌پی: فقط وقتی نمایش داده شود که GET /storefront/payment/snappay/eligible?amount=…
+        // برای مبلغ نهایی eligible=true بدهد؛ عنوان/توضیح همان پاسخ بدون تغییر نشان داده شود
+        snappay,
       },
     };
   }
@@ -1444,6 +1450,13 @@ export class StorefrontService {
         throw new BadRequestException('پرداخت با دیجی‌پی برای این فروشگاه فعال نیست');
       }
     }
+    const useSnappPay = dto.gateway === SNAPPPAY;
+    if (useSnappPay) {
+      SnappPayService.validateCheckout(dto);
+      if (!(await this.snappay.isEnabled(tenantId))) {
+        throw new BadRequestException('پرداخت با اسنپ‌پی برای این فروشگاه فعال نیست');
+      }
+    }
     const addressJson =
       dto.address || dto.province || dto.city || postalCode
         ? {
@@ -1473,7 +1486,7 @@ export class StorefrontService {
     // و فقط بعد از پرداخت موفق (در verify) کسر می‌شود تا با پرداخت‌های ناتمام
     // موجودی نشت نکند. برای پرداخت‌در‌محل، همان لحظه‌ی ثبت کسر می‌شود.
     // ترب‌پی همیشه آنلاین است؛ در غیر این صورت زرین‌پال (اگر فعال باشد)
-    const online = useTorobPay || useDigiPay || (await this.payments.zarinpalEnabled(tenantId));
+    const online = useTorobPay || useDigiPay || useSnappPay || (await this.payments.zarinpalEnabled(tenantId));
     // موجودی همین حالا رزرو می‌شود، جز ترب‌پی که هنگام تأیید رزرو می‌کند
     const reserveNow = !useTorobPay;
 
@@ -1496,6 +1509,16 @@ export class StorefrontService {
       );
     }
     const finalTotal = totalAmount - pointsUsed;
+
+    // اسنپ‌پی: صلاحیت روی مبلغ نهایی (بعد از امتیاز) بررسی می‌شود
+    if (useSnappPay) {
+      const elig = await this.snappay.eligible(tenantId, finalTotal);
+      if (!elig.eligible) {
+        throw new BadRequestException(
+          'پرداخت با اسنپ‌پی برای این سفارش در دسترس نیست؛ روش پرداخت دیگری انتخاب کنید',
+        );
+      }
+    }
 
     // ترب‌پی: صلاحیت روی مبلغ نهایی (بعد از امتیاز) بررسی می‌شود
     if (useTorobPay) {

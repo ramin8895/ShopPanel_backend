@@ -5,6 +5,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import { TorobPayService, TOROBPAY } from '../payments/torobpay/torobpay.service';
 import { DigiPayService, DIGIPAY } from '../payments/digipay/digipay.service';
+import { SnappPayService, SNAPPPAY } from '../payments/snappay/snappay.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { applyStock, failUnpaidOrder } from '../../common/utils/stock';
 import { DigitalService } from '../digital/digital.service';
@@ -33,6 +34,7 @@ export class OrdersService {
     private readonly config: ConfigService,
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
+    private readonly snappay: SnappPayService,
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
@@ -250,6 +252,10 @@ export class OrdersService {
     if (cancelling && order.paymentGateway === DIGIPAY) {
       await this.digipay.refundOnCancel(order.id);
     }
+    // اسنپ‌پی: لغو سفارش settle‌شده = cancel اسنپ‌پی (برگشت‌ناپذیر)؛ رد شود → سفارش لغو نمی‌شود
+    if (cancelling && order.paymentGateway === SNAPPPAY) {
+      await this.snappay.refundOnCancel(order.id);
+    }
 
     let updated;
     if (cancelling) {
@@ -339,6 +345,8 @@ export class OrdersService {
           { paymentGateway: { not: null } },
           { paymentGateway: { not: TOROBPAY } },
           { NOT: { paymentGateway: DIGIPAY, paymentState: 'VERIFYING' } },
+          // اسنپ‌پی: verify/settle در جریان با cron خودش حل می‌شود
+          { NOT: { paymentGateway: SNAPPPAY, paymentState: { in: ['VERIFYING', 'VERIFIED'] } } },
         ],
         createdAt: { lt: cutoff },
       },
