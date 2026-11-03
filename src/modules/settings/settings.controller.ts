@@ -28,6 +28,7 @@ import {
   IsString,
   Length,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 
@@ -47,6 +48,9 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() googleSiteVerification?: string;
   @IsOptional() @IsString() enamadCode?: string;
   @IsOptional() @IsString() zarinpalCode?: string;
+  // برند فوتر به‌جای «ساخته‌شده با نکس‌کارت» — طبق پلن؛ خالی = پیش‌فرض
+  @IsOptional() @IsString() @MaxLength(60) footerBrandText?: string;
+  @IsOptional() @IsString() @MaxLength(200) footerBrandUrl?: string;
   @IsOptional() @IsBoolean() reviewsNeedApproval?: boolean;
   @IsOptional() @IsBoolean() loyaltyEnabled?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(100) loyaltyPercent?: number;

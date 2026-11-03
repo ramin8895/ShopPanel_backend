@@ -82,6 +82,29 @@ export class SettingsService {
       await this.access.assert(tenantId, 'LOYALTY');
     }
 
+    // برند فوتر: نرمال‌سازی + فقط پلن‌های دارای FOOTER_BRAND (پاک‌کردن همیشه مجاز است)
+    if (settings.footerBrandText !== undefined || settings.footerBrandUrl !== undefined) {
+      const text = String(settings.footerBrandText ?? '').replace(/\s+/g, ' ').trim();
+      const rawUrl = String(settings.footerBrandUrl ?? '').trim();
+      let url = '';
+      if (rawUrl) {
+        const candidate = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+        try {
+          const u = new URL(candidate);
+          if (!['http:', 'https:'].includes(u.protocol) || !u.hostname.includes('.')) throw new Error();
+          url = u.toString();
+        } catch {
+          throw new BadRequestException('آدرس لینک برند فوتر معتبر نیست (مثال: https://example.ir)');
+        }
+      }
+      if (url && !text) {
+        throw new BadRequestException('برای لینک برند فوتر، متن برند را هم وارد کنید');
+      }
+      if (text || url) await this.access.assert(tenantId, 'FOOTER_BRAND');
+      if (settings.footerBrandText !== undefined) settings.footerBrandText = text || null;
+      if (settings.footerBrandUrl !== undefined) settings.footerBrandUrl = url || null;
+    }
+
     if (settings.catalogSettings !== undefined) {
       const current = await this.prisma.storeSettings.findUnique({
         where: { tenantId },

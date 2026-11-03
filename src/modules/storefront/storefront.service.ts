@@ -209,6 +209,8 @@ export class StorefrontService {
             googleSiteVerification: true,
             enamadCode: true,
             zarinpalCode: true,
+            footerBrandText: true,
+            footerBrandUrl: true,
             seoSettings: true,
             trackingSettings: true,
           },
@@ -262,7 +264,14 @@ export class StorefrontService {
       },
       // قالب و شخصی‌سازی طبق پلن (تنظیمات ذخیره‌شده دست نمی‌خورد)
       themeSettings: themeForPlan(normalizeThemeSettings(tenant.themeSettings), features),
-      settings: tenant.settings ? settings : null,
+      settings: tenant.settings
+        ? {
+            ...settings,
+            // برند دلخواه فوتر فقط با پلن مجاز؛ بعد از تنزل پلن خودکار به پیش‌فرض برمی‌گردد
+            footerBrandText: features.includes('FOOTER_BRAND') ? settings.footerBrandText ?? null : null,
+            footerBrandUrl: features.includes('FOOTER_BRAND') ? settings.footerBrandUrl ?? null : null,
+          }
+        : null,
       seo: {
         productTitleTemplate: seo.productTitleTemplate,
         productDescTemplate: seo.productDescTemplate,
@@ -295,20 +304,84 @@ export class StorefrontService {
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.category.findMany({
-        // دسته‌ی خالی soft-404 است؛ در نقشه‌ی سایت نمی‌آید
-        where: { tenantId, noindex: false, products: { some: { status: 'ACTIVE', deletedAt: null } } },
-        select: { slug: true },
+        where: { tenantId, noindex: false },
+        select: { id: true, slug: true },
       }),
       this.prisma.page.findMany({
         where: { tenantId, isPublished: true, noindex: false },
         select: { slug: true, updatedAt: true },
       }),
     ]);
-    return { products, categories, pages };
+    // دسته‌ی خالی soft-404 است؛ در نقشه‌ی سایت نمی‌آید (دسته‌ی والد با کالاهای زیردسته خالی نیست)
+    const treeCounts = await this.treeProductCounts(tenantId);
+    return {
+      products,
+      categories: categories.filter((c) => (treeCounts.get(c.id) ?? 0) > 0).map((c) => ({ slug: c.slug })),
+      pages,
+    };
+  }
+
+  /** همه‌ی دسته‌های فروشگاه (سبک) برای محاسبه‌ی درخت */
+  private categoryRows(tenantId: string) {
+    return this.prisma.category.findMany({
+      where: { tenantId },
+      select: { id: true, slug: true, parentId: true },
+    });
+  }
+
+  /** شناسه‌ی یک دسته و همه‌ی زیردسته‌هایش در هر عمق (با محافظ در برابر حلقه) */
+  private static subtreeIds(rows: { id: string; parentId: string | null }[], rootId: string): string[] {
+    const byParent = new Map<string, string[]>();
+    for (const r of rows) {
+      if (!r.parentId) continue;
+      const list = byParent.get(r.parentId) ?? [];
+      list.push(r.id);
+      byParent.set(r.parentId, list);
+    }
+    const seen = new Set<string>([rootId]);
+    const stack = [rootId];
+    while (stack.length) {
+      for (const child of byParent.get(stack.pop()!) ?? []) {
+        if (!seen.has(child)) {
+          seen.add(child);
+          stack.push(child);
+        }
+      }
+    }
+    return Array.from(seen);
+  }
+
+  /**
+   * تعداد محصول فعال هر دسته «با احتساب همه‌ی زیردسته‌ها». دسته‌ی والدی که
+   * خودش کالا ندارد ولی زیردسته‌هایش دارند خالی حساب نمی‌شود.
+   */
+  private async treeProductCounts(tenantId: string): Promise<Map<string, number>> {
+    const [rows, grouped] = await Promise.all([
+      this.categoryRows(tenantId),
+      this.prisma.product.groupBy({
+        by: ['categoryId'],
+        where: { tenantId, status: 'ACTIVE', deletedAt: null, categoryId: { not: null } },
+        _count: { _all: true },
+      }),
+    ]);
+    const own = new Map(grouped.map((g) => [g.categoryId as string, g._count._all]));
+    const out = new Map<string, number>();
+    for (const r of rows) {
+      out.set(
+        r.id,
+        StorefrontService.subtreeIds(rows, r.id).reduce((n, id) => n + (own.get(id) ?? 0), 0),
+      );
+    }
+    return out;
   }
 
   /** دسته‌بندی‌های فروشگاه */
-  getCategories(tenantId: string) {
+  async getCategories(tenantId: string) {
+    const [list, counts] = await Promise.all([this.getCategoriesRaw(tenantId), this.treeProductCounts(tenantId)]);
+    return list.map(({ _count, ...c }) => ({ ...c, _count: { products: counts.get(c.id) ?? 0 } }));
+  }
+
+  private getCategoriesRaw(tenantId: string) {
     return this.prisma.category.findMany({
       where: { tenantId },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -339,13 +412,18 @@ export class StorefrontService {
         parent: { select: { name: true, slug: true } },
         children: {
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-          select: { name: true, slug: true, imageUrl: true },
+          select: { id: true, name: true, slug: true, imageUrl: true },
         },
-        _count: { select: { products: true } },
       },
     });
     if (!category) throw new NotFoundException('دسته‌بندی پیدا نشد');
-    return category;
+    // شمارش با احتساب زیردسته‌ها؛ صفحه‌ی دسته‌ی والد کالاهای زیردسته‌ها را هم نشان می‌دهد
+    const counts = await this.treeProductCounts(tenantId);
+    return {
+      ...category,
+      children: category.children.map(({ id, ...c }) => ({ ...c, _count: { products: counts.get(id) ?? 0 } })),
+      _count: { products: counts.get(category.id) ?? 0 },
+    };
   }
 
   /** برندهای فروشگاه (برای فیلتر) */
@@ -447,6 +525,14 @@ export class StorefrontService {
       sort?: 'newest' | 'price_asc' | 'price_desc' | 'discount';
     },
   ) {
+    // دسته‌ی والد = کالاهای خودش + همه‌ی زیردسته‌هایش
+    let categoryIds: string[] | undefined;
+    if (params.categorySlug) {
+      const all = await this.categoryRows(tenantId);
+      const root = all.find((c) => c.slug === params.categorySlug);
+      categoryIds = root ? StorefrontService.subtreeIds(all, root.id) : [];
+    }
+
     // فیلتر و مرتب‌سازی قیمت بعد از اعمال رویداد فروش (در JS) انجام می‌شود،
     // چون قیمت نمایشی ممکن است با ستون price دیتابیس فرق داشته باشد.
     const rows = await this.prisma.product.findMany({
@@ -454,9 +540,7 @@ export class StorefrontService {
         tenantId,
         status: 'ACTIVE',
         deletedAt: null,
-        ...(params.categorySlug
-          ? { category: { slug: params.categorySlug } }
-          : {}),
+        ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
         ...(params.brandSlug ? { brand: { slug: params.brandSlug } } : {}),
         ...(params.search
           ? { title: { contains: params.search, mode: 'insensitive' } }
@@ -627,13 +711,7 @@ export class StorefrontService {
         this.prisma.category.findMany({
           where: { tenantId, parentId: null },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            imageUrl: true,
-            _count: { select: { products: true } },
-          },
+          select: { id: true, name: true, slug: true, imageUrl: true },
         }),
         // تخفیف دستی کالا + رویداد فروش فعال
         this.discountedProducts(tenantId),
@@ -658,7 +736,10 @@ export class StorefrontService {
     const slides = slidesRaw.map((sl) => ({ ...sl, link: safeLink(sl.link) }));
     const sliderSettings = normalizeSliderSettings(sliderRow?.sliderSettings);
 
-    return { slides, sliderSettings, categories, discounted, newest, sections };
+    const treeCounts = await this.treeProductCounts(tenantId);
+    const categoriesWithCounts = categories.map((c) => ({ ...c, _count: { products: treeCounts.get(c.id) ?? 0 } }));
+
+    return { slides, sliderSettings, categories: categoriesWithCounts, discounted, newest, sections };
   }
 
   /**
@@ -685,21 +766,22 @@ export class StorefrontService {
             slugs.map(async (slug) => {
               const category = await this.prisma.category.findFirst({
                 where: { tenantId, slug },
-                select: { name: true, slug: true },
+                select: { id: true, name: true, slug: true },
               });
               if (!category) return null;
+              const tree = StorefrontService.subtreeIds(await this.categoryRows(tenantId), category.id);
               const products = await this.prisma.product.findMany({
                 where: {
                   tenantId,
                   status: 'ACTIVE',
                   deletedAt: null,
-                  category: { slug },
+                  categoryId: { in: tree },
                 },
                 select: StorefrontService.productCardSelect,
                 orderBy: { createdAt: 'desc' },
                 take: 4,
               });
-              return { category, products: await this.cards(tenantId, products) };
+              return { category: { name: category.name, slug: category.slug }, products: await this.cards(tenantId, products) };
             }),
           ).then((boxes) => boxes.filter(Boolean));
         }
