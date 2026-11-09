@@ -34,7 +34,7 @@ npm run start:dev
 
 سرور روی `http://localhost:4000/api` بالا می‌آید.
 
-ورود ادمین اولیه: `admin@platform.com` / `Admin@12345`
+ادمین اولیه: قبل از seed مقدار `SEED_ADMIN_EMAIL` و `SEED_ADMIN_PASSWORD` را بگذار (رمز پیش‌فرض وجود ندارد)
 
 ## معماری Multi-tenancy
 

@@ -10,6 +10,7 @@ import { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { SearchConsoleService } from './search-console.service';
 import { TorobService } from './torob.service';
+import { resolveStoreBaseUrl } from '../../common/utils/store-url';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClsService } from 'nestjs-cls';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
@@ -82,6 +83,16 @@ export class IntegrationsController {
   @Post('search-console/disconnect')
   gscDisconnect() {
     return this.gsc.disconnect();
+  }
+
+  // ---------- ایران‌مارکت ----------
+  /** آدرس فید برای ثبت در پنل ایران‌مارکت (بدون وضعیت؛ همیشه فعال) */
+  @UseGuards(TenantOwnershipGuard)
+  @Get('iranmarket')
+  async iranmarketUrls() {
+    const tenantId = this.cls.get<string>('tenantId');
+    const store = await resolveStoreBaseUrl(this.prisma, this.config, tenantId);
+    return { apiUrl: `${store}/iranmarket_api/products` };
   }
 
   // ---------- Torob ----------

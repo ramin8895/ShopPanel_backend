@@ -10,11 +10,21 @@ async function main() {
   // این‌جا چیزی ساخته نمی‌شود تا دو منبع متفاوت برای قیمت و امکانات نداشته باشیم.
 
   // ---- سوپرادمین ----
-  const adminEmail = 'admin@platform.com';
-  const passwordHash = await bcrypt.hash('Admin@12345', 10);
+  // رمز پیش‌فرض عمداً حذف شده: هر کسی کد/seed را ببیند رمز سوپرادمین را می‌دانست.
+  // قبل از اجرا بگذار:  SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD='<حداقل ۱۲ کاراکتر>'
+  const adminEmail = process.env.SEED_ADMIN_EMAIL;
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (!adminEmail || !adminPassword) {
+    throw new Error('SEED_ADMIN_EMAIL و SEED_ADMIN_PASSWORD را ست کن (رمز پیش‌فرض وجود ندارد).');
+  }
+  const weak = ['admin@12345', 'password', '12345678', 'admin1234'];
+  if (adminPassword.length < 12 || weak.includes(adminPassword.toLowerCase())) {
+    throw new Error('رمز سوپرادمین ضعیف است: حداقل ۱۲ کاراکتر و غیرقابل‌حدس.');
+  }
+  const passwordHash = await bcrypt.hash(adminPassword, 12);
   await prisma.user.upsert({
     where: { email: adminEmail },
-    update: {},
+    update: {}, // اگر قبلاً ساخته شده رمزش را عوض نمی‌کند
     create: {
       email: adminEmail,
       passwordHash,
@@ -23,7 +33,7 @@ async function main() {
     },
   });
 
-  console.log('✅ Seed completed. Admin login: admin@platform.com / Admin@12345');
+  console.log(`✅ Seed completed. Super admin: ${adminEmail}`);
 }
 
 main()

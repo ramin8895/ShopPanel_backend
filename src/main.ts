@@ -8,6 +8,8 @@ import { join } from 'path';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma/prisma.service';
 import { createCorsOriginChecker } from './common/cors';
+import { SecurityService } from './modules/security/security.service';
+import { securityMiddleware } from './modules/security/security.middleware';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -19,6 +21,9 @@ async function bootstrap() {
   app.set('trust proxy', 1);
 
   app.setGlobalPrefix('api');
+
+  // اولین لایه: IP بلاک‌شده و مسیرهای اسکنر (/.env، /wp-login.php، ...) قبل از هر پردازشی
+  app.use(securityMiddleware(app.get(SecurityService)));
 
   app.use(
     helmet({

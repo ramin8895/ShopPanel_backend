@@ -1,0 +1,23 @@
+# نصب:
+#   cp deploy/fail2ban/filter.d/nexcart-scanner.conf /etc/fail2ban/filter.d/
+#   cp deploy/fail2ban/jail.d/nexcart-scanner.local  /etc/fail2ban/jail.d/
+#   fail2ban-client reload && fail2ban-client status nexcart-scanner
+# تست روی لاگ واقعی (بدون بن): fail2ban-regex /var/log/nginx/access.log nexcart-scanner
+#
+# ۳ اسکن در ۱۰ دقیقه → بن ۱ روزه روی فایروال (ufw). بن‌های تکراری با bantime.increment
+# تا ۳۰ روز بیشتر می‌شود. این لایه مستقل از اپ است: حتی اگر Node خاموش باشد کار می‌کند.
+[nexcart-scanner]
+enabled   = true
+port      = http,https
+filter    = nexcart-scanner
+logpath   = /var/log/nginx/access.log
+backend   = auto
+maxretry  = 3
+findtime  = 10m
+bantime   = 1d
+bantime.increment = true
+bantime.factor    = 7
+bantime.maxtime   = 30d
+banaction = ufw
+# سرور خودش و شبکه‌های خصوصی هرگز بن نشوند؛ IP ثابت خودت را هم اینجا اضافه کن
+ignoreip  = 127.0.0.1/8 ::1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16

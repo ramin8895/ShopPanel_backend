@@ -71,7 +71,15 @@ export class TorobCatalogService {
   /** همه‌ی ردیف‌های ترب برای فروشگاه (بعد از فیلتر اختیاری روی محصولات) */
   async build(
     tenantId: string,
-    opts: { productIds?: string[]; slugs?: string[] } = {},
+    opts: {
+      productIds?: string[];
+      slugs?: string[];
+      /**
+       * ترب برای کالای ناموجود قیمت صفر می‌خواهد؛ ایران‌مارکت قیمت واقعی را می‌خواهد
+       * (فقط availability=0 می‌شود). پیش‌فرض false = رفتار ترب.
+       */
+      keepPriceWhenUnavailable?: boolean;
+    } = {},
   ): Promise<TorobProduct[]> {
     const base = await this.storeBaseUrl(tenantId);
     const catalog = await this.customOrders.catalog(tenantId);
@@ -102,6 +110,7 @@ export class TorobCatalogService {
     // رویداد فروش: ترب باید همان قیمتی را ببیند که مشتری در سایت می‌بیند
     const campaigns = await this.pricing.active(tenantId);
 
+    const keep = !!opts.keepPriceWhenUnavailable;
     const rows: TorobProduct[] = [];
     for (const p of products) {
       const url = `${base}/product/${encodeURIComponent(p.slug)}`;
@@ -136,8 +145,8 @@ export class TorobCatalogService {
           ...common,
           page_unique: p.id,
           page_url: url,
-          current_price: available ? price : 0,
-          ...(available && old && old > price ? { old_price: old } : {}),
+          current_price: available || keep ? price : 0,
+          ...((available || keep) && old && old > price ? { old_price: old } : {}),
           availability: available,
           image_links: images,
           spec,
@@ -164,9 +173,9 @@ export class TorobCatalogService {
           page_unique: `${p.id}_${v.id}`,
           page_url: `${url}?variant=${v.id}`,
           subtitle: v.name ? `${p.title} - ${v.name}`.slice(0, 500) : undefined,
-          current_price: available ? price : 0,
+          current_price: available || keep ? price : 0,
           // old_price: قیمت قبل از رویداد، یا قیمت خط‌خورده‌ی محصول برای تنوعِ بدون قیمتِ خودش
-          ...(available && old && old > price ? { old_price: old } : {}),
+          ...((available || keep) && old && old > price ? { old_price: old } : {}),
           availability: available,
           image_links: vImage ? [vImage, ...images.filter((i) => i !== vImage)] : images,
           spec: vSpec,

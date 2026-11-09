@@ -161,7 +161,7 @@ pm2 status
 curl -s https://api.nexcart.ir/api/storefront/info -H "x-store-host: x"  # باید پاسخ JSON بدهد
 ```
 
-ورود سوپرادمین اولیه: `admin@platform.com` / `Admin@12345` → **حتماً رمز را عوض کن.**
+سوپرادمین اولیه با `SEED_ADMIN_EMAIL` و `SEED_ADMIN_PASSWORD` (حداقل ۱۲ کاراکتر) ساخته می‌شود؛ رمز پیش‌فرض وجود ندارد.
 
 ---
 

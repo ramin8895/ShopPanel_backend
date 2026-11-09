@@ -912,6 +912,52 @@ model AuditLog {
 }
 
 // ====================================
+// SECURITY (اسکنر/IP مشکوک، بلاک، لیست سفید)
+// ====================================
+
+/// هر درخواست مشکوک (مسیر اسکنر مثل /.env) — ۱۴ روز نگه داشته می‌شود
+model SecurityEvent {
+  id        String   @id @default(uuid())
+  ip        String
+  source    String // api | storefront | panel
+  rule      String // dotenv | git | wordpress | php | ...
+  host      String?
+  method    String?
+  path      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([ip, createdAt])
+  @@index([createdAt])
+}
+
+/// IP بلاک‌شده (خودکار یا دستی). expiresAt خالی = دائمی
+model BlockedIp {
+  id             String    @id @default(uuid())
+  ip             String    @unique
+  reason         String?
+  source         String // AUTO | MANUAL
+  strikes        Int       @default(0) // تعداد دفعات بلاک خودکار قبلی (برای طولانی‌تر شدن مدت)
+  hits           Int       @default(0) // تلاش‌های بعد از بلاک
+  lastHitAt      DateTime?
+  expiresAt      DateTime?
+  createdById    String?
+  createdByEmail String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([expiresAt])
+}
+
+/// IP مورد اعتماد: هرگز بلاک نمی‌شود (درگاه‌ها، ترب، IP خود ادمین)
+model AllowedIp {
+  id        String   @id @default(uuid())
+  ip        String   @unique
+  label     String?
+  createdAt DateTime @default(now())
+}
+
+// ====================================
 // ERROR LOG (ثبت خطاهای سیستم برای پشتیبانی و عیب‌یابی)
 // ====================================
 

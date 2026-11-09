@@ -376,7 +376,7 @@ npx ts-node prisma/activate-tenant.ts myshop
 5. حالا برو به **https://myshop.nexcart.ir** → فروشگاه مستقل آن فروشنده بالا می‌آید ✅
 6. از پنل، محصول/دسته اضافه کن؛ بلافاصله روی فروشگاه دیده می‌شوند.
 
-> ورود ادمین کل پلتفرم: `admin@platform.com` / `Admin@12345` — **حتماً رمزش را عوض کن.**
+> ادمین کل پلتفرم: با `SEED_ADMIN_EMAIL` و `SEED_ADMIN_PASSWORD` ساخته می‌شود (رمز پیش‌فرض وجود ندارد).
 
 ---
 

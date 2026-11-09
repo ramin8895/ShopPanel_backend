@@ -33,6 +33,8 @@ import { SettingsModule } from './modules/settings/settings.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { FeedModule } from './modules/feed/feed.module';
+import { SecurityModule } from './modules/security/security.module';
+import { IranMarketModule } from './modules/iranmarket/iranmarket.module';
 import { TorobModule } from './modules/torob/torob.module';
 import { StorefrontModule } from './modules/storefront/storefront.module';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
@@ -108,6 +110,8 @@ import { OnboardingModule } from './modules/onboarding/onboarding.module';
     IntegrationsModule,
     FeedModule,
     TorobModule,
+    IranMarketModule,
+    SecurityModule,
     StorefrontModule,
     SubscriptionsModule,
     AdminModule,
