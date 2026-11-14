@@ -144,6 +144,7 @@ model Tenant {
   integrations      Integration[]
   visits            StorefrontVisit[]
   paymentSetting    PaymentSetting?
+  cardPaymentSetting CardPaymentSetting?
   paymentProviders  PaymentProvider[]
   reviews           Review[]
   slides            Slide[]
@@ -796,6 +797,21 @@ model PaymentSetting {
   enabled    Boolean  @default(false) // پرداخت آنلاین فعال است؟
   testMode   Boolean  @default(true) // حالت تست (بدون پول واقعی)
   updatedAt  DateTime @updatedAt
+}
+
+// کارت‌به‌کارت: فروشنده شماره کارت می‌گذارد، مشتری واریز می‌کند و ۴ رقم آخر کارتش را وارد می‌کند،
+// فروشنده تأیید می‌کند. (وضعیت هر سفارش در Order.paymentState/paymentMeta است.)
+model CardPaymentSetting {
+  id          String   @id @default(uuid())
+  tenantId    String   @unique
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enabled     Boolean  @default(false)
+  cardNumber  String? // ۱۶ رقم انگلیسی، بدون فاصله
+  holderName  String? // نام صاحب کارت
+  bankName    String?
+  note        String? // توضیح برای مشتری (مثلاً «بعد از واریز ۴ رقم آخر کارت را وارد کنید»)
+  expireHours Int      @default(24) // سفارشی که مشتری ۴ رقمش را نزده بعد از این مدت بسته می‌شود
+  updatedAt   DateTime @updatedAt
 }
 
 // درگاه پرداختِ سطحِ پلتفرم — برای خرید اشتراک پنل توسط فروشنده‌ها.

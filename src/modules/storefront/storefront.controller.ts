@@ -21,6 +21,7 @@ import { parseGatewayCallback } from '../payments/gateways/gateway.factory';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
 import { DigiPayService } from '../payments/digipay/digipay.service';
 import { SnappPayService } from '../payments/snappay/snappay.service';
+import { CardToCardService } from '../payments/card2card/card-to-card.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
@@ -59,6 +60,7 @@ export class StorefrontController {
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
     private readonly snappay: SnappPayService,
+    private readonly cardToCard: CardToCardService,
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
@@ -494,6 +496,31 @@ export class StorefrontController {
   }
 
   // ───────────── پرداخت ─────────────
+
+  /** صفحه‌ی کارت‌به‌کارت مشتری: مبلغ، شماره کارت فروشنده، وضعیت (لینک با sig امضا شده) */
+  @Throttle({ default: { limit: 40, ttl: 600_000 } })
+  @Get('payment/card/:orderId')
+  async cardPayView(
+    @Headers('x-store-host') host: string,
+    @Param('orderId') orderId: string,
+    @Query('sig') sig: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.cardToCard.customerView(tenantId, orderId, sig);
+  }
+
+  /** مشتری ۴ رقم آخر کارتی که با آن واریز کرده را اعلام می‌کند */
+  @Throttle({ default: { limit: 12, ttl: 600_000 } })
+  @Post('payment/card/:orderId')
+  @HttpCode(200)
+  async cardPaySubmit(
+    @Headers('x-store-host') host: string,
+    @Param('orderId') orderId: string,
+    @Body() body: { sig?: string; last4?: string },
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.cardToCard.submit(tenantId, orderId, String(body?.sig ?? ''), String(body?.last4 ?? ''));
+  }
 
   /** صفحه‌ی شبیه‌سازی پرداخت (فقط حالت تست) */
   @Get('payment/mock')

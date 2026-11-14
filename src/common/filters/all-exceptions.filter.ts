@@ -45,7 +45,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
       : { statusCode: status, message: 'خطای داخلی سرور' };
 
     // ثبت لاگ فقط برای خطاها (۴xx و ۵xx)؛ جدا و ایمن از مسیر پاسخ
-    if (status >= 400) {
+    // ۴۲۹ روی endpointهای بیکن (vitals/404-report) فقط نویز است: داده‌ی اندازه‌گیری غیرحیاتی
+    // که اگر یک نمونه از دست برود اتفاقی نمی‌افتد؛ در ErrorLog ثبت نمی‌شود.
+    const noisy429 =
+      status === HttpStatus.TOO_MANY_REQUESTS &&
+      /\/storefront\/seo\/(vitals|404)(\?|$)/.test(req.originalUrl || req.url || '');
+    if (status >= 400 && !noisy429) {
       this.record(exception, req, status).catch((e) =>
         this.logger.error(`ثبت ErrorLog ناموفق بود: ${e?.message ?? e}`),
       );
@@ -63,7 +68,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
       | { userId?: string; email?: string }
       | undefined;
     const tenantId = req.headers['x-tenant-id'];
-    const fwd = req.headers['x-forwarded-for'];
 
     const message =
       exception instanceof HttpException
@@ -87,8 +91,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         tenantId: typeof tenantId === 'string' ? tenantId : null,
         userId: user?.userId ?? null,
         userEmail: user?.email ?? null,
-        ip:
-          (typeof fwd === 'string' ? fwd.split(',')[0].trim() : req.ip) || null,
+        // req.ip (trust proxy 1) = آدرسی که nginx دیده. اولین عضو X-Forwarded-For را
+        // کلاینت خودش می‌تواند بنویسد؛ با آن، IP لاگ قابل جعل بود.
+        ip: req.ip || null,
         userAgent: (req.headers['user-agent'] ?? '').slice(0, 300) || null,
       },
     });

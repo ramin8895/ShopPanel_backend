@@ -30,6 +30,7 @@ import { PdfRendererService } from './pdf-renderer.service';
 import { digitsOnly, faNumber } from './iran';
 
 const GATEWAY_FA: Record<string, string> = {
+  CARD_TO_CARD: 'کارت به کارت',
   ZARINPAL: 'آنلاین (زرین‌پال)',
   ZIBAL: 'آنلاین (زیبال)',
   TOROBPAY: 'اقساطی (ترب‌پی)',

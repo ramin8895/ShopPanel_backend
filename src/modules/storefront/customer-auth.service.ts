@@ -10,6 +10,7 @@ import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
 import { downloadsUnlocked } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
+import { CardToCardService, CARD_TO_CARD } from '../payments/card2card/card-to-card.service';
 import { CustomerLoginDto, CustomerRegisterDto } from './dto/customer-auth.dto';
 
 export interface CustomerJwtPayload {
@@ -27,6 +28,7 @@ export class CustomerAuthService {
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
+    private readonly cardToCard: CardToCardService,
   ) {}
 
   async register(tenantId: string, dto: CustomerRegisterDto) {
@@ -157,10 +159,20 @@ export class CustomerAuthService {
         //  - PENDING آنلاین: هنوز در درگاه است یا مشتری بدون برگشتن رفته (تا cron ببندد)؛
         //    تا پرداخت نشده «سفارش» حساب نمی‌شود. ترب‌پی چرخه‌ی «در حال بررسی» خودش را دارد.
         NOT: [
-          { paymentStatus: 'FAILED', paymentGateway: { not: null } },
+          {
+            paymentStatus: 'FAILED',
+            paymentGateway: { not: null },
+            // کارت‌به‌کارتِ ردشده برای مشتری هم دیده می‌شود (بداند چرا لغو شد)
+            OR: [{ paymentState: null }, { paymentState: { notIn: ['REJECTED'] } }],
+          },
           {
             paymentStatus: 'PENDING',
-            AND: [{ paymentGateway: { not: null } }, { paymentGateway: { not: 'TOROBPAY' } }],
+            // کارت‌به‌کارتِ منتظر تأیید فروشنده «سفارش» است و باید در حساب مشتری دیده شود
+            AND: [
+              { paymentGateway: { not: null } },
+              { paymentGateway: { not: 'TOROBPAY' } },
+              { paymentGateway: { not: 'CARD_TO_CARD' } },
+            ],
           },
         ],
       },
@@ -171,6 +183,7 @@ export class CustomerAuthService {
         status: true,
         paymentStatus: true,
         paymentGateway: true,
+        paymentState: true,
         totalAmount: true,
         trackingCode: true,
         createdAt: true,
@@ -192,11 +205,24 @@ export class CustomerAuthService {
     // لینک فاکتور غیررسمی/رسمی و امکان درخواست فاکتور رسمی برای هر سفارش
     const links = await this.invoices.customerLinks(tenantId, orders);
     const out: Record<string, unknown>[] = [];
-    for (const { paymentGateway, invoiceRequestedAt, hasCustom, ...o } of orders) {
+    for (const { paymentGateway, paymentState, invoiceRequestedAt, hasCustom, ...o } of orders) {
       const hasDigital = o.items.some((i) => i.product?.isDigital);
       const customItems = o.items.filter((i) => i.isCustom);
+      const cardPending =
+        paymentGateway === CARD_TO_CARD &&
+        o.paymentStatus === 'PENDING' &&
+        o.status !== 'CANCELLED' &&
+        (paymentState === 'AWAITING_CARD' || paymentState === 'SUBMITTED');
       out.push({
         ...o,
+        // کارت‌به‌کارت: وضعیت و (تا وقتی منتظر واریز/تأیید است) مسیر صفحه‌ی پرداخت
+        cardPayment:
+          paymentGateway === CARD_TO_CARD
+            ? {
+                state: paymentState,
+                path: cardPending ? `/payment/card/${o.id}?sig=${this.cardToCard.sig(o.id)}` : null,
+              }
+            : null,
         invoice: links.get(o.id) ?? null,
         // کالای فایلی: لینک صفحه‌ی دانلود + آیا الان باز است
         downloads: hasDigital

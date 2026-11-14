@@ -135,8 +135,15 @@ export class DigiPayService {
   ) {
     const p = await this.provider(tenantId);
     const prev = this.creds(p?.credentials);
+    // اطلاعات اتصال را معمولاً از صفحه‌ی خود دیجی‌پی کپی می‌کنند که ارقام را با فونت فارسی نشان می‌دهد
+    // (و گاهی همان ارقام فارسی کپی می‌شود: shayan۱۳۷۳). دیجی‌پی فقط ASCII می‌پذیرد → ارقام
+    // فارسی/عربی به انگلیسی تبدیل می‌شوند، وگرنه احراز هویت همیشه رد می‌شود.
+    const asciiDigits = (v: string) =>
+      v
+        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
     const pick = (v: string | undefined, old: string | undefined) =>
-      v !== undefined && v.trim() !== '' ? v.trim() : old ?? '';
+      v !== undefined && v.trim() !== '' ? asciiDigits(v.trim()) : old ?? '';
     const next: DigiPayCredentials = {
       clientId: pick(dto.clientId, prev?.clientId),
       clientSecret: pick(dto.clientSecret, prev?.clientSecret),

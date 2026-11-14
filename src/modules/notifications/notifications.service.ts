@@ -28,6 +28,7 @@ const GATEWAY_FA: Record<string, string> = {
   DIGIPAY: 'دیجی‌پی',
   SNAPPPAY: 'اسنپ‌پی (اقساطی)',
   TEST: 'درگاه تست',
+  CARD_TO_CARD: 'کارت به کارت',
 };
 
 /**
@@ -55,7 +56,10 @@ export class NotificationsService {
    * این‌طوری سفارش‌هایی که به درگاه رفتند و پرداخت نشدند نه برای مشتری و نه
    * برای فروشنده پیامک «ثبت سفارش» نمی‌سازند.
    */
-  async orderConfirmed(orderId: string, opts: { paid: boolean }): Promise<void> {
+  async orderConfirmed(
+    orderId: string,
+    opts: { paid: boolean; skipSeller?: boolean },
+  ): Promise<void> {
     try {
       const order = await this.prisma.order.findUnique({
         where: { id: orderId },
@@ -101,7 +105,8 @@ export class NotificationsService {
       ];
 
       const s = order.tenant?.settings;
-      if (s?.orderSmsEnabled && s.orderSmsPhones?.length) {
+      // skipSeller: فروشنده قبلاً (هنگام اعلام واریز) خبردار شده؛ پیامک تکراری نمی‌رود
+      if (!opts.skipSeller && s?.orderSmsEnabled && s.orderSmsPhones?.length) {
         const payLabel = opts.paid
           ? `آنلاین — ${GATEWAY_FA[order.paymentGateway ?? ''] ?? 'پرداخت‌شده'}`
           : 'پرداخت در محل / دستی';
@@ -127,6 +132,57 @@ export class NotificationsService {
       this.logger.warn(
         `order notification ${orderId} failed: ${(e as Error).message}`,
       );
+    }
+  }
+
+  /**
+   * کارت‌به‌کارت: مشتری واریز را اعلام کرد (۴ رقم آخر کارتش را زد) → فروشنده باید تأیید کند.
+   * فقط به شماره‌های «اعلان سفارش» فروشنده می‌رود (اگر روشن باشد).
+   */
+  async cardPaymentSubmitted(orderId: string, last4: string): Promise<void> {
+    try {
+      const order = await this.prisma.order.findUnique({
+        where: { id: orderId },
+        select: {
+          orderNumber: true,
+          totalAmount: true,
+          tenant: {
+            select: { name: true, settings: { select: { orderSmsEnabled: true, orderSmsPhones: true } } },
+          },
+          customer: { select: { fullName: true, phone: true } },
+        },
+      });
+      const s = order?.tenant?.settings;
+      if (!order || !s?.orderSmsEnabled || !s.orderSmsPhones?.length) return;
+      const text = [
+        `واریز کارت‌به‌کارت در «${order.tenant?.name || 'فروشگاه'}»`,
+        `سفارش ${order.orderNumber} — ${fmt(Number(order.totalAmount))} تومان`,
+        `مشتری: ${order.customer.fullName || order.customer.phone}`,
+        `۴ رقم آخر کارت پرداخت‌کننده: ${last4}`,
+        'پس از بررسی واریز، سفارش را در پنل تأیید کنید.',
+        'نکس‌کارت',
+      ].join('\n');
+      await Promise.all(s.orderSmsPhones.map((p) => this.sms.send(p, text)));
+    } catch (e) {
+      this.logger.warn(`card payment notice ${orderId} failed: ${(e as Error).message}`);
+    }
+  }
+
+  /** کارت‌به‌کارت: فروشنده واریز را تأیید نکرد */
+  async cardPaymentRejected(orderId: string, reason?: string): Promise<void> {
+    try {
+      const order = await this.prisma.order.findUnique({
+        where: { id: orderId },
+        select: { orderNumber: true, tenant: { select: { name: true } }, customer: { select: { phone: true } } },
+      });
+      if (!order) return;
+      const text =
+        `واریز کارت‌به‌کارت سفارش ${order.orderNumber} در «${order.tenant?.name || 'فروشگاه'}» تأیید نشد و سفارش لغو شد.` +
+        (reason ? `\nدلیل: ${reason}` : '') +
+        '\nدر صورت واریز، با فروشگاه تماس بگیرید.';
+      await this.sms.send(order.customer.phone, text);
+    } catch (e) {
+      this.logger.warn(`card payment reject notice ${orderId} failed: ${(e as Error).message}`);
     }
   }
 

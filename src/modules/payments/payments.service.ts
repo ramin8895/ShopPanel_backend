@@ -11,6 +11,7 @@ import { applyStock, failUnpaidOrder, OutOfStockError } from '../../common/utils
 import { TOROBPAY, TorobPayService } from './torobpay/torobpay.service';
 import { DIGIPAY, DigiPayService } from './digipay/digipay.service';
 import { SNAPPPAY, SnappPayService } from './snappay/snappay.service';
+import { CARD_TO_CARD, CardToCardService } from './card2card/card-to-card.service';
 
 @Injectable()
 export class PaymentsService {
@@ -24,6 +25,7 @@ export class PaymentsService {
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
     private readonly snappay: SnappPayService,
+    private readonly cardToCard: CardToCardService,
   ) {}
 
   private apiBase() {
@@ -70,6 +72,9 @@ export class PaymentsService {
     mobile?: string,
     gatewayChoice?: string,
   ): Promise<{ paymentUrl: string } | null> {
+    if (gatewayChoice === CARD_TO_CARD) {
+      return this.cardToCard.startPayment(tenantId, order.id);
+    }
     if (gatewayChoice === TOROBPAY) {
       return this.torobpay.startPayment(order.id);
     }
@@ -139,6 +144,10 @@ export class PaymentsService {
     }
     if (order.paymentGateway === SNAPPPAY) {
       throw new BadRequestException('این سفارش با اسنپ‌پی پرداخت می‌شود');
+    }
+    // کارت‌به‌کارت هیچ‌وقت از مسیر verify درگاه تأیید نمی‌شود (فقط تأیید فروشنده)
+    if (order.paymentGateway === CARD_TO_CARD) {
+      throw new BadRequestException('این سفارش کارت‌به‌کارت است و با تأیید فروشنده نهایی می‌شود');
     }
 
     // قبلاً پرداخت شده

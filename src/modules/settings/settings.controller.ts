@@ -11,6 +11,7 @@ import { SettingsService } from './settings.service';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
 import { DigiPayService } from '../payments/digipay/digipay.service';
 import { SnappPayService } from '../payments/snappay/snappay.service';
+import { CardToCardService } from '../payments/card2card/card-to-card.service';
 import { ClsService } from 'nestjs-cls';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 import { NoImpersonation } from '../../common/decorators/auth.decorators';
@@ -102,6 +103,16 @@ class UpdateSnappPayDto {
   @IsOptional() @IsString() @Length(0, 500) password?: string;
 }
 
+class UpdateCardPaymentDto {
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  /** ۱۶ رقم (ارقام فارسی/فاصله پذیرفته و سمت سرور نرمال می‌شود) */
+  @IsOptional() @IsString() @Length(0, 40) cardNumber?: string;
+  @IsOptional() @IsString() @Length(0, 80) holderName?: string;
+  @IsOptional() @IsString() @Length(0, 60) bankName?: string;
+  @IsOptional() @IsString() @Length(0, 300) note?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(168) expireHours?: number;
+}
+
 class TestPaymentDto {
   @IsOptional() @IsString() gateway?: string;
   @IsOptional() @IsString() @Length(0, 100) merchantId?: string;
@@ -122,6 +133,7 @@ export class SettingsController {
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
     private readonly snappay: SnappPayService,
+    private readonly cardToCard: CardToCardService,
     private readonly cls: ClsService,
   ) {}
 
@@ -165,6 +177,24 @@ export class SettingsController {
   @HttpCode(200)
   testPayment(@Body() dto: TestPaymentDto) {
     return this.settingsService.testPayment(dto);
+  }
+
+  // کارت‌به‌کارت — شماره کارت = مقصد پول مشتری‌ها → در جانشینی (impersonation) مسدود
+  @UseGuards(TenantOwnershipGuard)
+  @Get('settings/payment/card')
+  getCardPayment() {
+    return this.cardToCard.getSettings(this.cls.get<string>('tenantId'));
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @NoImpersonation()
+  @Patch('settings/payment/card')
+  updateCardPayment(@Body() dto: UpdateCardPaymentDto, @CurrentUser() user: AuthUser) {
+    return this.cardToCard.saveSettings(this.cls.get<string>('tenantId'), dto, {
+      userId: user?.userId,
+      email: user?.email,
+      role: user?.role,
+    });
   }
 
   // ترب‌پی (خرید اعتباری) — اسرار مرچنت جابه‌جایی پول است → در جانشینی مسدود

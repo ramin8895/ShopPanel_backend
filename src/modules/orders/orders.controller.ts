@@ -4,12 +4,15 @@ import {
   Get,
   Param,
   Patch,
+  Post,
+  HttpCode,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 
 class UpdateOrderStatusDto {
   @IsEnum(['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'])
@@ -25,6 +28,13 @@ class UpdateOrderDto {
   @IsString()
   @MaxLength(100)
   trackingCode?: string;
+}
+
+class RejectCardDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reason?: string;
 }
 
 @UseGuards(TenantOwnershipGuard)
@@ -45,6 +55,24 @@ export class OrdersController {
   @Patch(':id/status')
   updateStatus(@Param('id') id: string, @Body() dto: UpdateOrderStatusDto) {
     return this.ordersService.updateStatus(id, dto.status);
+  }
+
+  /** کارت‌به‌کارت: تأیید واریز */
+  @Post(':id/card-payment/confirm')
+  @HttpCode(200)
+  confirmCard(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.ordersService.confirmCardPayment(id, { userId: user?.userId, email: user?.email, role: user?.role });
+  }
+
+  /** کارت‌به‌کارت: رد واریز (با دلیل اختیاری که برای مشتری پیامک می‌شود) */
+  @Post(':id/card-payment/reject')
+  @HttpCode(200)
+  rejectCard(@Param('id') id: string, @Body() dto: RejectCardDto, @CurrentUser() user: AuthUser) {
+    return this.ordersService.rejectCardPayment(id, dto.reason, {
+      userId: user?.userId,
+      email: user?.email,
+      role: user?.role,
+    });
   }
 
   @Patch(':id')

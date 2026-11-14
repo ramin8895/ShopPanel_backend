@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SmsService } from '../sms/sms.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { TorobPayService, TOROBPAY } from '../payments/torobpay/torobpay.service';
 import { DigiPayService, DIGIPAY } from '../payments/digipay/digipay.service';
 import { SnappPayService, SNAPPPAY } from '../payments/snappay/snappay.service';
+import { CardToCardService, CARD_TO_CARD, Actor } from '../payments/card2card/card-to-card.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { applyStock, failUnpaidOrder } from '../../common/utils/stock';
 import { DigitalService } from '../digital/digital.service';
@@ -35,6 +36,7 @@ export class OrdersService {
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
     private readonly snappay: SnappPayService,
+    private readonly cardToCard: CardToCardService,
     private readonly invoices: InvoicesService,
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
@@ -58,7 +60,12 @@ export class OrdersService {
         // سفارش‌هایی که به درگاه رفته‌اند و پرداختشان شکست خورده،
         // برای فروشنده نمایش داده نمی‌شوند. سفارش پرداخت‌در‌محل
         // (paymentGateway = null) دست‌نخورده می‌ماند.
-        NOT: { paymentStatus: 'FAILED', paymentGateway: { not: null } },
+        // کارت‌به‌کارتِ ردشده/منقضی‌شده می‌ماند تا فروشنده ببیند (و برای منقضی‌ها بتواند بعداً تأیید کند)
+        NOT: {
+          paymentStatus: 'FAILED',
+          paymentGateway: { not: null },
+          OR: [{ paymentState: null }, { paymentState: { notIn: ['REJECTED', 'EXPIRED'] } }],
+        },
         ...(status
           ? { status: status as any }
           : custom === 'awaiting' || custom === 'making'
@@ -239,6 +246,18 @@ export class OrdersService {
     const data: { status?: any; trackingCode?: string } = {};
     if (dto.trackingCode !== undefined) data.trackingCode = dto.trackingCode;
 
+    // کارت‌به‌کارتِ تأییدنشده: عبور از «در انتظار» به پردازش/ارسال فقط با «تأیید پرداخت» (وگرنه
+    // سفارش بدون پرداخت ثبت‌شده‌ی موفق می‌ماند و فایل/فاکتور/امتیازش به هم می‌ریزد)
+    if (
+      order.paymentGateway === CARD_TO_CARD &&
+      order.paymentStatus !== 'SUCCESS' &&
+      dto.status &&
+      dto.status !== 'PENDING' &&
+      dto.status !== 'CANCELLED'
+    ) {
+      throw new BadRequestException('ابتدا واریز کارت‌به‌کارت را تأیید کنید، سپس وضعیت سفارش را تغییر دهید');
+    }
+
     const statusChanged = !!dto.status && dto.status !== order.status;
     const cancelling =
       dto.status === 'CANCELLED' && order.status !== 'CANCELLED';
@@ -318,6 +337,18 @@ export class OrdersService {
     return updated;
   }
 
+  /** کارت‌به‌کارت: تأیید واریز (سفارش → پرداخت‌شده/در حال پردازش) */
+  async confirmCardPayment(id: string, actor: Actor) {
+    const order = await this.findRaw(id);
+    return this.cardToCard.confirm(order.tenantId, id, actor);
+  }
+
+  /** کارت‌به‌کارت: رد واریز (سفارش لغو و موجودی آزاد) */
+  async rejectCardPayment(id: string, reason: string | undefined, actor: Actor) {
+    const order = await this.findRaw(id);
+    return this.cardToCard.reject(order.tenantId, id, reason, actor);
+  }
+
   // سازگاری با مسیر قدیمی
   updateStatus(id: string, status: string) {
     return this.update(id, { status });
@@ -344,6 +375,8 @@ export class OrdersService {
         AND: [
           { paymentGateway: { not: null } },
           { paymentGateway: { not: TOROBPAY } },
+          // کارت‌به‌کارت مهلت و چرخه‌ی خودش را دارد (CardToCardService.expireUnpaid)
+          { paymentGateway: { not: CARD_TO_CARD } },
           { NOT: { paymentGateway: DIGIPAY, paymentState: 'VERIFYING' } },
           // اسنپ‌پی: verify/settle در جریان با cron خودش حل می‌شود
           { NOT: { paymentGateway: SNAPPPAY, paymentState: { in: ['VERIFYING', 'VERIFIED'] } } },

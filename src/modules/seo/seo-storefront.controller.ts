@@ -64,7 +64,9 @@ export class SeoStorefrontController {
     if (body?.path) await this.seo.record404(await this.tenant(host), body.path, body.referrer);
   }
 
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  // هر بازدید نمونه‌برداری‌شده فقط ۱ درخواست می‌فرستد (متریک‌ها batch می‌شوند)؛ سقف برای IPهای
+  // مشترک (CGNAT/اینترنت موبایل) که چندین کاربر پشت یک آدرس‌اند، بالاتر از endpointهای معمول است.
+  @Throttle({ default: { limit: 90, ttl: 60_000 } })
   @Post('seo/vitals')
   @HttpCode(204)
   async vitals(

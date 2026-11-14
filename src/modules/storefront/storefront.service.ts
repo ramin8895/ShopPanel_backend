@@ -1,3 +1,4 @@
+import { slugify } from '../../common/utils/slugify';
 import {
   Injectable,
   NotFoundException,
@@ -21,6 +22,7 @@ import {
 } from '../payments/torobpay/torobpay.service';
 import { DIGIPAY, DigiPayService } from '../payments/digipay/digipay.service';
 import { SNAPPPAY, SnappPayService } from '../payments/snappay/snappay.service';
+import { CARD_TO_CARD, CardToCardService } from '../payments/card2card/card-to-card.service';
 import { applyStock, OutOfStockError } from '../../common/utils/stock';
 import { PricingService } from '../campaigns/pricing.service';
 import { InvoicesService } from '../invoices/invoices.service';
@@ -67,6 +69,7 @@ export class StorefrontService {
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
     private readonly snappay: SnappPayService,
+    private readonly cardToCard: CardToCardService,
     private readonly pricing: PricingService,
     private readonly invoices: InvoicesService,
     private readonly seo: SeoService,
@@ -398,24 +401,36 @@ export class StorefrontService {
 
   /** یک دسته‌بندی با اسلاگ — برای صفحه‌ی اختصاصی دسته (متادیتا، عنوان، زیردسته‌ها) */
   async getCategory(tenantId: string, slug: string) {
-    const category = await this.prisma.category.findFirst({
-      where: { tenantId, slug },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        description: true,
-        imageUrl: true,
-        metaTitle: true,
-        metaDescription: true,
-        noindex: true,
-        parent: { select: { name: true, slug: true } },
-        children: {
-          orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-          select: { id: true, name: true, slug: true, imageUrl: true },
-        },
+    const select = {
+      id: true,
+      name: true,
+      slug: true,
+      description: true,
+      imageUrl: true,
+      metaTitle: true,
+      metaDescription: true,
+      noindex: true,
+      parent: { select: { name: true, slug: true } },
+      children: {
+        orderBy: [{ sortOrder: 'asc' as const }, { name: 'asc' as const }],
+        select: { id: true, name: true, slug: true, imageUrl: true },
       },
-    });
+    };
+    let category = await this.prisma.category.findFirst({ where: { tenantId, slug }, select });
+    if (!category) {
+      // لینکی که با «نام» دسته ساخته شده (مثلاً «شکلات ایرانی» یا «تخمه (هندوانه)») نه اسلاگ:
+      // با نام یا اسلاگِ نرمال‌شده پیدا می‌شود و ویترین به آدرس اصلی ریدایرکت ۳۰۸ می‌کند.
+      const name = slug.trim().replace(/\s+/g, ' ');
+      const normalized = slugify(slug);
+      category = await this.prisma.category.findFirst({
+        where: {
+          tenantId,
+          OR: [{ name }, ...(normalized && normalized !== slug ? [{ slug: normalized }] : [])],
+        },
+        orderBy: { createdAt: 'asc' },
+        select,
+      });
+    }
     if (!category) throw new NotFoundException('دسته‌بندی پیدا نشد');
     // شمارش با احتساب زیردسته‌ها؛ صفحه‌ی دسته‌ی والد کالاهای زیردسته‌ها را هم نشان می‌دهد
     const counts = await this.treeProductCounts(tenantId);
@@ -458,11 +473,12 @@ export class StorefrontService {
         select: { taxPercent: true },
       }),
     ]);
-    const [onlineGateway, torobpay, digipay, snappay, invoice] = await Promise.all([
+    const [onlineGateway, torobpay, digipay, snappay, cardToCard, invoice] = await Promise.all([
       this.payments.onlineGateway(tenantId),
       this.torobpay.isEnabled(tenantId),
       this.digipay.isEnabled(tenantId),
       this.snappay.isEnabled(tenantId),
+      this.cardToCard.isEnabled(tenantId),
       this.invoices.publicOptions(tenantId),
     ]);
     return {
@@ -488,6 +504,8 @@ export class StorefrontService {
         // اسنپ‌پی: فقط وقتی نمایش داده شود که GET /storefront/payment/snappay/eligible?amount=…
         // برای مبلغ نهایی eligible=true بدهد؛ عنوان/توضیح همان پاسخ بدون تغییر نشان داده شود
         snappay,
+        // کارت‌به‌کارت: شماره کارت بعد از ثبت سفارش در صفحه‌ی پرداخت نشان داده می‌شود (نه اینجا)
+        cardToCard,
       },
     };
   }
@@ -1539,6 +1557,10 @@ export class StorefrontService {
         throw new BadRequestException('پرداخت با اسنپ‌پی برای این فروشگاه فعال نیست');
       }
     }
+    const useCardToCard = dto.gateway === CARD_TO_CARD;
+    if (useCardToCard && !(await this.cardToCard.isEnabled(tenantId))) {
+      throw new BadRequestException('پرداخت کارت‌به‌کارت برای این فروشگاه فعال نیست');
+    }
     const addressJson =
       dto.address || dto.province || dto.city || postalCode
         ? {
@@ -1568,7 +1590,8 @@ export class StorefrontService {
     // و فقط بعد از پرداخت موفق (در verify) کسر می‌شود تا با پرداخت‌های ناتمام
     // موجودی نشت نکند. برای پرداخت‌در‌محل، همان لحظه‌ی ثبت کسر می‌شود.
     // ترب‌پی همیشه آنلاین است؛ در غیر این صورت زرین‌پال (اگر فعال باشد)
-    const online = useTorobPay || useDigiPay || useSnappPay || (await this.payments.zarinpalEnabled(tenantId));
+    const online =
+      useTorobPay || useDigiPay || useSnappPay || useCardToCard || (await this.payments.zarinpalEnabled(tenantId));
     // موجودی همین حالا رزرو می‌شود، جز ترب‌پی که هنگام تأیید رزرو می‌کند
     const reserveNow = !useTorobPay;
 
