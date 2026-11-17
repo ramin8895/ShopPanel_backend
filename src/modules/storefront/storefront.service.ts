@@ -214,6 +214,7 @@ export class StorefrontService {
             zarinpalCode: true,
             footerBrandText: true,
             footerBrandUrl: true,
+            footerBrandImageUrl: true,
             seoSettings: true,
             trackingSettings: true,
           },
@@ -273,6 +274,7 @@ export class StorefrontService {
             // برند دلخواه فوتر فقط با پلن مجاز؛ بعد از تنزل پلن خودکار به پیش‌فرض برمی‌گردد
             footerBrandText: features.includes('FOOTER_BRAND') ? settings.footerBrandText ?? null : null,
             footerBrandUrl: features.includes('FOOTER_BRAND') ? settings.footerBrandUrl ?? null : null,
+            footerBrandImageUrl: features.includes('FOOTER_BRAND') ? settings.footerBrandImageUrl ?? null : null,
           }
         : null,
       seo: {

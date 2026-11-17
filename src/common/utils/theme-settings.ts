@@ -70,6 +70,8 @@ export interface ThemeSettings {
   showSearch: boolean;
   showCategoryNav: boolean;
   logoSize: 'sm' | 'md' | 'lg';
+  /** متن کنار لوگوی هدر؛ خالی/undefined = نام فروشگاه. برای همه‌ی پلن‌ها آزاد است */
+  headerTitle?: string;
 
   // ───── گرید محصولات ─────
   /** ستون در دسکتاپ (≥۱۰۲۴px)؛ null = پیش‌فرض قالب */
@@ -216,6 +218,7 @@ export const THEME_BOOLEANS = [
 ] as const satisfies readonly (keyof ThemeSettings)[];
 
 export const CUSTOM_CSS_MAX = 10_000;
+export const HEADER_TITLE_MAX = 40;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -268,6 +271,11 @@ export function normalizeThemeSettings(raw: unknown): ThemeSettings {
   if (typeof v.brandColor === 'string' && HEX.test(v.brandColor)) out.brandColor = v.brandColor.toLowerCase();
   if (typeof v.accentColor === 'string' && HEX.test(v.accentColor)) out.accentColor = v.accentColor.toLowerCase();
   if (out.theme === 'custom' && !out.brandColor) out.theme = 'indigo';
+
+  if (typeof v.headerTitle === 'string') {
+    const t = v.headerTitle.replace(/[<>\u0000]/g, '').replace(/\s+/g, ' ').trim().slice(0, HEADER_TITLE_MAX);
+    if (t) out.headerTitle = t;
+  }
 
   const css = sanitizeCustomCss(v.customCss);
   if (css) out.customCss = css;

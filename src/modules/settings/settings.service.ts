@@ -83,9 +83,26 @@ export class SettingsService {
     }
 
     // برند فوتر: نرمال‌سازی + فقط پلن‌های دارای FOOTER_BRAND (پاک‌کردن همیشه مجاز است)
-    if (settings.footerBrandText !== undefined || settings.footerBrandUrl !== undefined) {
+    if (
+      settings.footerBrandText !== undefined ||
+      settings.footerBrandUrl !== undefined ||
+      settings.footerBrandImageUrl !== undefined
+    ) {
       const text = String(settings.footerBrandText ?? '').replace(/\s+/g, ' ').trim();
       const rawUrl = String(settings.footerBrandUrl ?? '').trim();
+
+      // تصویر/گیف: فقط فایل آپلودشده‌ی خود پلتفرم (/uploads/...) یا آدرس https
+      const rawImage = String(settings.footerBrandImageUrl ?? '').trim();
+      let image = '';
+      if (rawImage) {
+        const ok =
+          /^\/uploads\/[\w.-]+\.(png|jpe?g|webp|gif)$/i.test(rawImage) ||
+          /^https:\/\/[^\s<>"']+$/i.test(rawImage);
+        if (!ok) {
+          throw new BadRequestException('تصویر برند فوتر معتبر نیست؛ آن را دوباره آپلود کنید');
+        }
+        image = rawImage;
+      }
       let url = '';
       if (rawUrl) {
         const candidate = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
@@ -97,12 +114,13 @@ export class SettingsService {
           throw new BadRequestException('آدرس لینک برند فوتر معتبر نیست (مثال: https://example.ir)');
         }
       }
-      if (url && !text) {
-        throw new BadRequestException('برای لینک برند فوتر، متن برند را هم وارد کنید');
+      if (url && !text && !image) {
+        throw new BadRequestException('برای لینک برند فوتر، متن یا تصویر برند را هم وارد کنید');
       }
-      if (text || url) await this.access.assert(tenantId, 'FOOTER_BRAND');
+      if (text || url || image) await this.access.assert(tenantId, 'FOOTER_BRAND');
       if (settings.footerBrandText !== undefined) settings.footerBrandText = text || null;
       if (settings.footerBrandUrl !== undefined) settings.footerBrandUrl = url || null;
+      if (settings.footerBrandImageUrl !== undefined) settings.footerBrandImageUrl = image || null;
     }
 
     if (settings.catalogSettings !== undefined) {

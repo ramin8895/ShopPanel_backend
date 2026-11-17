@@ -7,7 +7,7 @@ import type { PlanFeature } from './plans.config';
  * (لوگو جدا در Tenant.logoUrl است.) بقیه‌ی کلیدهای ظاهری با THEME_CUSTOMIZE
  * و CSS دلخواه با CUSTOM_CSS باز می‌شوند.
  */
-const FREE_KEYS = new Set<keyof ThemeSettings>(['theme', 'brandColor', 'layout', 'showColorMode', 'customCss']);
+const FREE_KEYS = new Set<keyof ThemeSettings>(['theme', 'brandColor', 'layout', 'showColorMode', 'customCss', 'headerTitle']);
 
 const CUSTOMIZE_KEYS = (Object.keys(DEFAULT_THEME_SETTINGS) as (keyof ThemeSettings)[]).filter(
   (k) => !FREE_KEYS.has(k),

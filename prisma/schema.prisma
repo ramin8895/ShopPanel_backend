@@ -687,6 +687,7 @@ model StoreSettings {
   zarinpalCode           String? // کد/اسنیپت نماد زرین‌پال — خالی=مخفی
   footerBrandText        String? // متن برند فوتر به‌جای «ساخته‌شده با نکس‌کارت» (پلن رشد به بالا) — خالی=پیش‌فرض
   footerBrandUrl         String? // لینک اختیاری برند فوتر (فقط http/https)
+  footerBrandImageUrl    String? // تصویر/گیف برند فوتر (مسیر /uploads/... یا https)؛ اگر باشد به‌جای متن نمایش داده می‌شود
   reviewsNeedApproval    Boolean  @default(false) // نظرات قبل از نمایش نیاز به تأیید مدیر دارند؟
   loyaltyEnabled         Boolean  @default(false) // باشگاه مشتریان فعال است؟
   loyaltyPercent         Int      @default(0) // درصد مبلغ سفارش که به امتیاز تبدیل می‌شود
