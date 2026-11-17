@@ -46,6 +46,7 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() metaTitle?: string;
   @IsOptional() @IsString() metaDescription?: string;
   @IsOptional() @IsString() announcement?: string;
+  @IsOptional() @IsString() @MaxLength(300) announcementImageUrl?: string;
   @IsOptional() @IsString() googleSiteVerification?: string;
   @IsOptional() @IsString() enamadCode?: string;
   @IsOptional() @IsString() zarinpalCode?: string;

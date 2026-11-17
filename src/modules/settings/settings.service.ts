@@ -82,6 +82,15 @@ export class SettingsService {
       await this.access.assert(tenantId, 'LOYALTY');
     }
 
+    // تصویر/گیف نوار اعلان: فقط فایل آپلودشده‌ی پلتفرم یا آدرس https (برای همه‌ی پلن‌ها)
+    if (settings.announcementImageUrl !== undefined) {
+      const raw = String(settings.announcementImageUrl ?? '').trim();
+      if (raw && !(/^\/uploads\/[\w.-]+\.(png|jpe?g|webp|gif)$/i.test(raw) || /^https:\/\/[^\s<>"']+$/i.test(raw))) {
+        throw new BadRequestException('تصویر نوار اعلان معتبر نیست؛ آن را دوباره آپلود کنید');
+      }
+      settings.announcementImageUrl = raw || null;
+    }
+
     // برند فوتر: نرمال‌سازی + فقط پلن‌های دارای FOOTER_BRAND (پاک‌کردن همیشه مجاز است)
     if (
       settings.footerBrandText !== undefined ||

@@ -682,6 +682,7 @@ model StoreSettings {
   metaTitle              String?
   metaDescription        String?
   announcement           String? // متن نوار اعلان بالای فروشگاه (خالی = مخفی)
+  announcementImageUrl   String? // تصویر/گیف نوار اعلان (مسیر /uploads/... یا https) — برای همه‌ی پلن‌ها
   googleSiteVerification String? // توکن تأیید Google Search Console (متا‌تگ)
   enamadCode             String? // کد/اسنیپت نماد اعتماد الکترونیکی (اینماد) — خالی=مخفی
   zarinpalCode           String? // کد/اسنیپت نماد زرین‌پال — خالی=مخفی
