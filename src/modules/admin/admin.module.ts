@@ -8,6 +8,8 @@ import { AdminStoresController } from './admin-stores.controller';
 import { AdminBackupController } from './admin-backup.controller';   // ← جدید
 import { AdminAnalyticsController } from './admin-analytics.controller';
 import { AdminAnalyticsService } from './admin-analytics.service';
+import { AdminCustomersController } from './admin-customers.controller';
+import { AdminCustomersService } from './admin-customers.service';
 import { AdminFinanceController } from './admin-finance.controller';
 import { AdminFinanceService } from './admin-finance.service';
 import { AdminService } from './admin.service';
@@ -23,12 +25,14 @@ import { SystemStatsService } from './system-stats.service';          // ← ا�
     AdminBackupController,  // ← جدید
     AdminAnalyticsController,
     AdminFinanceController,
+    AdminCustomersController,
   ],
   providers: [
     AdminService,
     AdminStoresService,
     AdminAnalyticsService,
     AdminFinanceService,
+    AdminCustomersService,
     BackupService,          // ← جدید
     SystemStatsService,     // ← از Step 1
   ],
