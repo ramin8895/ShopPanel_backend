@@ -243,7 +243,7 @@ export class AdminAnalyticsService {
   }
 
   /** درآمد و ثبت‌نام هر روز/ماه؛ بازه‌های خالی با صفر پر می‌شوند تا نمودار پیوسته باشد */
-  private async timeSeries(range: Range) {
+  async timeSeries(range: Range) {
     const { from, to, granularity } = range;
     const unit = Prisma.raw(granularity === 'month' ? `'month'` : `'day'`);
     const fmt = Prisma.raw(granularity === 'month' ? `'YYYY-MM-01'` : `'YYYY-MM-DD'`);

@@ -1555,3 +1555,42 @@ enum BlogPostStatus {
   SCHEDULED
   PUBLISHED
 }
+
+// ====================================
+// PLATFORM FINANCE (مخارج پلتفرم نکس‌کارت — فقط سوپرادمین)
+// ====================================
+
+enum ExpenseCategory {
+  SERVER // سرور و زیرساخت
+  SMS // پیامک و OTP
+  MARKETING // تبلیغات و بازاریابی
+  SALARY // حقوق و دستمزد
+  TOOLS // ابزار و نرم‌افزار
+  GATEWAY_FEE // کارمزد درگاه پرداخت
+  TAX // مالیات و عوارض
+  OTHER
+}
+
+enum ExpenseRecurrence {
+  NONE
+  MONTHLY
+}
+
+model PlatformExpense {
+  id          String            @id @default(uuid())
+  title       String
+  amount      Decimal           @db.Decimal(12, 0)
+  category    ExpenseCategory   @default(OTHER)
+  /// تاریخ هزینه (برای تکرار ماهانه: اولین بار)
+  date        DateTime
+  recurrence  ExpenseRecurrence @default(NONE)
+  /// پایان تکرار ماهانه؛ خالی = ادامه‌دار
+  endsAt      DateTime?
+  note        String?
+  createdById String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([date])
+  @@index([category])
+}
