@@ -327,7 +327,10 @@ export class DigiPayService {
       callbackUrl: `${apiBase}/api/storefront/payment/digipay/return?orderId=${order.id}`,
       // سبد برای نمایش گزینه‌های اعتباری/اقساطی لازم است
       basketDetailsDto: {
-        basketId: order.id,
+        // مستندات: basketId حداکثر ۳۰ کاراکتر؛ شناسه‌ی سفارش uuid و ۳۶ کاراکتر است.
+        // سبد نامعتبر باعث می‌شود گزینه‌ی اقساطی/اعتباری نمایش داده نشود و مشتری
+        // مستقیم به درگاه برود. uuid بدون خط‌تیره، ۳۰ کاراکتر اول: یکتا و در حد مجاز.
+        basketId: order.id.replace(/-/g, '').slice(0, 30),
         items: order.items.map((i) => ({
           sellerId: order.tenantId,
           supplierId: order.tenantId,
