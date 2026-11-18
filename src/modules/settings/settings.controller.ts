@@ -47,6 +47,9 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() metaDescription?: string;
   @IsOptional() @IsString() announcement?: string;
   @IsOptional() @IsString() @MaxLength(300) announcementImageUrl?: string;
+  // رنگ نوار اعلان: #RRGGBB (در سرویس سخت‌گیرانه اعتبارسنجی می‌شود)؛ خالی = پیش‌فرض
+  @IsOptional() @IsString() @MaxLength(7) announcementBgColor?: string;
+  @IsOptional() @IsString() @MaxLength(7) announcementTextColor?: string;
   @IsOptional() @IsString() googleSiteVerification?: string;
   @IsOptional() @IsString() enamadCode?: string;
   @IsOptional() @IsString() zarinpalCode?: string;
