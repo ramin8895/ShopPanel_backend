@@ -10,6 +10,7 @@ import {
   Query,
   Res,
   BadRequestException,
+  UnauthorizedException,
   HttpCode,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -440,14 +441,14 @@ export class StorefrontController {
     @Body() dto: CreateStorefrontOrderDto,
   ) {
     const tenantId = await this.tenantFromHost(host);
-    // مشتری وارد‌شده برای خرج‌کردن امتیاز و محدودیت per-customer کوپن لازم است
-    let customerId: string | null = null;
-    if ((dto.usePoints && dto.usePoints > 0) || dto.couponCode) {
-      try {
-        customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
-      } catch {
-        customerId = null;
-      }
+    // ثبت سفارش و رفتن به پرداخت فقط برای مشتری وارد‌شده است. فرانت هم قبل از
+    // صفحه‌ی پرداخت به لاگین هدایتش می‌کند، ولی قاعده باید سمت سرور هم برقرار
+    // باشد؛ وگرنه با درخواست مستقیم به API می‌شد بدون حساب سفارش ساخت.
+    let customerId: string;
+    try {
+      customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    } catch {
+      throw new UnauthorizedException('برای ثبت سفارش ابتدا وارد حساب کاربری شوید');
     }
     const order = await this.storefront.createOrder(tenantId, dto, customerId);
     // اگر فروشگاه پرداخت آنلاین فعال دارد، لینک پرداخت هم برمی‌گردد
