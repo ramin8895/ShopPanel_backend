@@ -12,6 +12,11 @@ export class AnalyticsController {
     return this.analyticsService.dashboardSummary();
   }
 
+  @Get('overview')
+  overview() {
+    return this.analyticsService.dashboardOverview();
+  }
+
   @Get('visits')
   visits() {
     return this.analyticsService.visitsByDay();
