@@ -210,6 +210,8 @@ export class StorefrontService {
             metaDescription: true,
             announcement: true,
             announcementImageUrl: true,
+            announcementBgColor: true,
+            announcementTextColor: true,
             googleSiteVerification: true,
             enamadCode: true,
             zarinpalCode: true,

@@ -683,6 +683,8 @@ model StoreSettings {
   metaDescription        String?
   announcement           String? // متن نوار اعلان بالای فروشگاه (خالی = مخفی)
   announcementImageUrl   String? // تصویر/گیف نوار اعلان (مسیر /uploads/... یا https) — برای همه‌ی پلن‌ها
+  announcementBgColor    String? // رنگ پس‌زمینه‌ی نوار اعلان (#RRGGBB) — خالی = رنگ پیش‌فرض قالب
+  announcementTextColor  String? // رنگ متن نوار اعلان (#RRGGBB) — خالی = خودکار (خوانا روی پس‌زمینه) یا پیش‌فرض قالب
   googleSiteVerification String? // توکن تأیید Google Search Console (متا‌تگ)
   enamadCode             String? // کد/اسنیپت نماد اعتماد الکترونیکی (اینماد) — خالی=مخفی
   zarinpalCode           String? // کد/اسنیپت نماد زرین‌پال — خالی=مخفی

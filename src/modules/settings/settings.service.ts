@@ -91,6 +91,17 @@ export class SettingsService {
       settings.announcementImageUrl = raw || null;
     }
 
+    // رنگ نوار اعلان: فقط #RRGGBB. مقدار در style درون‌خطی ویترین می‌نشیند، پس هر چیز دیگری
+    // (نام رنگ، url(...)، ;) رد می‌شود. خالی = پیش‌فرض قالب. برای همه‌ی پلن‌ها.
+    for (const key of ['announcementBgColor', 'announcementTextColor'] as const) {
+      if (settings[key] === undefined) continue;
+      const raw = String(settings[key] ?? '').trim();
+      if (raw && !/^#[0-9a-f]{6}$/i.test(raw)) {
+        throw new BadRequestException('رنگ نوار اعلان معتبر نیست؛ از انتخاب‌گر رنگ استفاده کنید');
+      }
+      settings[key] = raw ? raw.toLowerCase() : null;
+    }
+
     // برند فوتر: نرمال‌سازی + فقط پلن‌های دارای FOOTER_BRAND (پاک‌کردن همیشه مجاز است)
     if (
       settings.footerBrandText !== undefined ||
