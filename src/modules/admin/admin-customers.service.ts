@@ -196,6 +196,11 @@ export class AdminCustomersService {
     return rows;
   }
 
+  /** همه‌ی ردیف‌ها (کش‌شده) — برای ماژول‌های دیگر مثل پیامک گروهی */
+  rows(): Promise<CustomerRow[]> {
+    return this.compute();
+  }
+
   private filtered(rows: CustomerRow[], q: { segment?: string; search?: string; sort?: string }) {
     let out = rows;
     if (q.segment && q.segment in SEGMENTS) out = out.filter((r) => r.segment === q.segment);

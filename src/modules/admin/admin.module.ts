@@ -36,5 +36,7 @@ import { SystemStatsService } from './system-stats.service';          // ← ا�
     BackupService,          // ← جدید
     SystemStatsService,     // ← از Step 1
   ],
+  // پیامک گروهی از سگمنت‌های CRM برای انتخاب مخاطب استفاده می‌کند
+  exports: [AdminCustomersService],
 })
 export class AdminModule {}

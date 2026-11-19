@@ -9,6 +9,12 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SmsService } from '../sms/sms.service';
 import { AuditService } from '../audit/audit.service';
+import {
+  AdminCustomersService,
+  CustomerRow,
+  SEGMENTS,
+  SegmentKey,
+} from '../admin/admin-customers.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 
 export type Audience =
@@ -18,14 +24,25 @@ export type Audience =
   | 'PENDING'
   | 'SUBSCRIBED'
   | 'EXPIRED'
+  | 'SEGMENT'
   | 'SELECTED'
   | 'MANUAL';
+
+/** فیلترهای دسته‌بندی برای audience = SEGMENT (بین گروه‌ها AND، داخل هر گروه OR) */
+export interface SegmentFilter {
+  segments?: string[];
+  plans?: string[];
+  health?: string[];
+}
 
 export interface ResolvedRecipient {
   phone: string;
   tenantId: string | null;
   storeName: string | null;
   ownerName: string | null;
+  /** فقط در حالت SEGMENT پر می‌شود (برای متغیرهای {plan} و {days}) */
+  planName?: string | null;
+  daysLeft?: number | null;
 }
 
 /** ارقام فارسی/عربی → انگلیسی (فروشنده‌ها شماره را با کیبورد فارسی می‌زنند) */
@@ -78,6 +95,8 @@ export function renderText(text: string, r: ResolvedRecipient): string {
   return text
     .replace(/\{store\}/g, r.storeName || 'فروشگاه شما')
     .replace(/\{name\}/g, r.ownerName || r.storeName || 'همکار گرامی')
+    .replace(/\{plan\}/g, r.planName || 'پلن شما')
+    .replace(/\{days\}/g, r.daysLeft != null ? String(Math.max(0, r.daysLeft)) : '؟')
     .replace(/\{phone\}/g, r.phone);
 }
 
@@ -97,6 +116,7 @@ export class AdminSmsService implements OnModuleInit {
     private readonly sms: SmsService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    private readonly customers: AdminCustomersService,
   ) {
     this.delayMs = Number(config.get('SMS_BROADCAST_DELAY_MS') ?? 250);
   }
@@ -236,6 +256,67 @@ export class AdminSmsService implements OnModuleInit {
     }
   }
 
+  /** ردیف‌های CRM که با فیلتر دسته‌بندی می‌خوانند (فیلتر خالی = هیچ‌کس، نه همه) */
+  private async matchSegment(f: SegmentFilter): Promise<CustomerRow[]> {
+    const seg = new Set((f.segments ?? []).filter((k) => k in SEGMENTS));
+    const plans = new Set(f.plans ?? []);
+    const health = new Set(f.health ?? []);
+    // انتخاب نکردنِ هیچ فیلتری به «ارسال به همه» تعبیر نشود
+    if (!seg.size && !plans.size && !health.size) return [];
+    const rows = await this.customers.rows();
+    return rows.filter(
+      (r) =>
+        (!seg.size || seg.has(r.segment)) &&
+        (!plans.size || (r.planSlug != null && plans.has(r.planSlug))) &&
+        (!health.size || health.has(r.health)),
+    );
+  }
+
+  /**
+   * خلاصه‌ی دسته‌بندی‌ها برای صفحه‌ی ارسال: هر سگمنت/پلن/سطح سلامت چند
+   * فروشگاه دارد و از این میان چند شماره‌ی یکتا و معتبر قابل پیامک است.
+   */
+  async segmentOverview() {
+    const rows = await this.customers.rows();
+    const stat = (list: CustomerRow[]) => {
+      const phones = new Set<string>();
+      for (const r of list) {
+        const p = normalizePhone(r.ownerPhone);
+        if (p) phones.add(p);
+      }
+      return { stores: list.length, reachable: phones.size };
+    };
+
+    const segments = (Object.keys(SEGMENTS) as SegmentKey[]).map((k) => ({
+      key: k,
+      label: SEGMENTS[k].label,
+      hint: SEGMENTS[k].hint,
+      ...stat(rows.filter((r) => r.segment === k)),
+    }));
+
+    const planMap = new Map<string, { slug: string; name: string; rows: CustomerRow[] }>();
+    for (const r of rows) {
+      if (!r.planSlug) continue;
+      const e = planMap.get(r.planSlug) ?? { slug: r.planSlug, name: r.plan ?? r.planSlug, rows: [] };
+      e.rows.push(r);
+      planMap.set(r.planSlug, e);
+    }
+    const plans = [...planMap.values()].map((e) => ({
+      slug: e.slug,
+      name: e.name,
+      ...stat(e.rows),
+    }));
+
+    const healthLabels = { good: 'سالم (۷۰+)', mid: 'متوسط (۴۰ تا ۶۹)', bad: 'ضعیف (زیر ۴۰)' } as const;
+    const health = (Object.keys(healthLabels) as (keyof typeof healthLabels)[]).map((k) => ({
+      key: k,
+      label: healthLabels[k],
+      ...stat(rows.filter((r) => r.health === k)),
+    }));
+
+    return { total: stat(rows), segments, plans, health };
+  }
+
   /**
    * تبدیل «مخاطب» به فهرست نهایی شماره‌ها. شماره‌های تکراری حذف می‌شوند
    * (یک مالک با سه فروشگاه نباید سه پیامک بگیرد).
@@ -244,6 +325,9 @@ export class AdminSmsService implements OnModuleInit {
     audience: Audience;
     tenantIds?: string[];
     phones?: string[];
+    segments?: string[];
+    plans?: string[];
+    health?: string[];
   }): Promise<ResolvedRecipient[]> {
     const out: ResolvedRecipient[] = [];
     const seen = new Set<string>();
@@ -258,6 +342,23 @@ export class AdminSmsService implements OnModuleInit {
       for (const raw of params.phones ?? []) {
         const phone = normalizePhone(raw);
         if (phone) push({ phone, tenantId: null, storeName: null, ownerName: null });
+      }
+      return out;
+    }
+
+    if (params.audience === 'SEGMENT') {
+      const rows = await this.matchSegment(params);
+      for (const r of rows) {
+        const phone = normalizePhone(r.ownerPhone);
+        if (!phone) continue;
+        push({
+          phone,
+          tenantId: r.id,
+          storeName: r.name,
+          ownerName: r.ownerName,
+          planName: r.plan,
+          daysLeft: r.daysLeft,
+        });
       }
       return out;
     }
@@ -291,14 +392,28 @@ export class AdminSmsService implements OnModuleInit {
     return out;
   }
 
+  /** اگر متن {plan} یا {days} دارد، اطلاعات اشتراک را از CRM به گیرنده‌ها اضافه می‌کند */
+  private async enrich(recipients: ResolvedRecipient[], text: string) {
+    if (!/\{(plan|days)\}/.test(text)) return recipients;
+    const crm = new Map<string, CustomerRow>();
+    for (const row of await this.customers.rows()) crm.set(row.id, row);
+    return recipients.map((r) => {
+      const row = r.tenantId ? crm.get(r.tenantId) : undefined;
+      return row ? { ...r, planName: row.plan, daysLeft: row.daysLeft } : r;
+    });
+  }
+
   /** پیش‌نمایش قبل از ارسال: چند نفر، چند بخش، برآورد تعداد پیامک */
   async preview(params: {
     text: string;
     audience: Audience;
     tenantIds?: string[];
     phones?: string[];
+    segments?: string[];
+    plans?: string[];
+    health?: string[];
   }) {
-    const recipients = await this.resolveRecipients(params);
+    const recipients = await this.enrich(await this.resolveRecipients(params), params.text);
     const parts = recipients.length
       ? Math.max(...recipients.map((r) => smsParts(renderText(params.text, r))))
       : smsParts(params.text);
@@ -330,6 +445,9 @@ export class AdminSmsService implements OnModuleInit {
       audience: Audience;
       tenantIds?: string[];
       phones?: string[];
+      segments?: string[];
+      plans?: string[];
+      health?: string[];
     },
     actor?: AuthUser,
   ) {
@@ -339,7 +457,7 @@ export class AdminSmsService implements OnModuleInit {
       throw new BadRequestException(`متن پیام نباید از ${MAX_TEXT} کاراکتر بیشتر باشد`);
     }
 
-    const recipients = await this.resolveRecipients(dto);
+    const recipients = await this.enrich(await this.resolveRecipients(dto), text);
     if (!recipients.length) {
       throw new BadRequestException('هیچ گیرنده‌ی معتبری پیدا نشد');
     }
@@ -444,6 +562,14 @@ export class AdminSmsService implements OnModuleInit {
       });
       if (!broadcast) return;
 
+      // {plan} و {days} در جدول گیرنده ذخیره نمی‌شوند؛ فقط اگر متن لازم دارد
+      // از CRM (کش ۶۰ ثانیه‌ای) بخوانیم
+      const needsCrm = /\{(plan|days)\}/.test(broadcast.text);
+      const crm = new Map<string, CustomerRow>();
+      if (needsCrm) {
+        for (const row of await this.customers.rows()) crm.set(row.id, row);
+      }
+
       let sent = 0;
       let failed = 0;
       let cancelled = false;
@@ -458,11 +584,14 @@ export class AdminSmsService implements OnModuleInit {
           break;
         }
 
+        const crmRow = r.tenantId ? crm.get(r.tenantId) : undefined;
         const text = renderText(broadcast.text, {
           phone: r.phone,
           tenantId: r.tenantId,
           storeName: r.storeName,
           ownerName: r.ownerName,
+          planName: crmRow?.plan ?? null,
+          daysLeft: crmRow?.daysLeft ?? null,
         });
 
         const res = await this.sms.sendResult(r.phone, text);
