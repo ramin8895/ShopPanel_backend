@@ -29,6 +29,7 @@ const AUDIENCES = [
   'PENDING',
   'SUBSCRIBED',
   'EXPIRED',
+  'SEGMENT',
   'SELECTED',
   'MANUAL',
 ] as const;
@@ -55,6 +56,27 @@ class SendSmsDto {
   @ArrayMaxSize(5000)
   @IsString({ each: true })
   phones?: string[];
+
+  /** فقط وقتی audience = SEGMENT — کلید سگمنت‌های CRM */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  segments?: string[];
+
+  /** فقط وقتی audience = SEGMENT — slug پلن‌ها */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  plans?: string[];
+
+  /** فقط وقتی audience = SEGMENT — good | mid | bad */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @IsString({ each: true })
+  health?: string[];
 }
 
 /** پیش‌نمایش با متن خالی هم معنا دارد: «چند نفر مخاطبند» قبل از نوشتن متن */
@@ -77,6 +99,27 @@ class PreviewSmsDto {
   @ArrayMaxSize(5000)
   @IsString({ each: true })
   phones?: string[];
+
+  /** فقط وقتی audience = SEGMENT — کلید سگمنت‌های CRM */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  segments?: string[];
+
+  /** فقط وقتی audience = SEGMENT — slug پلن‌ها */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  plans?: string[];
+
+  /** فقط وقتی audience = SEGMENT — good | mid | bad */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @IsString({ each: true })
+  health?: string[];
 }
 
 /**
@@ -92,6 +135,12 @@ export class AdminSmsController {
   @Get('status')
   status() {
     return this.sms.status();
+  }
+
+  /** دسته‌بندی‌های CRM با تعداد فروشگاه و شماره‌ی قابل‌پیامک — برای انتخاب مخاطب */
+  @Get('segments')
+  segments() {
+    return this.sms.segmentOverview();
   }
 
   /** فهرست فروشنده‌ها برای انتخاب دستی + شماره‌های ناقص */
