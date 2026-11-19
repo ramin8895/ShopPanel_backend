@@ -70,6 +70,164 @@ export class AnalyticsService {
     }));
   }
 
+  /**
+   * نمای کلی داشبورد فروشنده: مقایسه‌ی دوره‌ها، کارهای معوق، سفارش‌های اخیر،
+   * پرفروش‌ها و روند فروش ۳۰ روز. همه‌چیز در یک درخواست تا داشبورد سریع بیاید.
+   */
+  async dashboardOverview() {
+    const tenantId = this.cls.get<string>('tenantId');
+    const day = 24 * 3600 * 1000;
+    const now = new Date();
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
+    const startOfYesterday = new Date(startOfToday.getTime() - day);
+    const d7 = new Date(now.getTime() - 7 * day);
+    const d14 = new Date(now.getTime() - 14 * day);
+    const d30 = new Date(now.getTime() - 30 * day);
+    const d60 = new Date(now.getTime() - 60 * day);
+
+    const paid = (from: Date, to?: Date) =>
+      this.prisma.order.aggregate({
+        where: {
+          tenantId,
+          paymentStatus: 'SUCCESS',
+          createdAt: { gte: from, ...(to ? { lt: to } : {}) },
+        },
+        _sum: { totalAmount: true },
+        _count: { _all: true },
+      });
+    const visits = (from: Date, to?: Date) =>
+      this.prisma.storefrontVisit.count({
+        where: { tenantId, createdAt: { gte: from, ...(to ? { lt: to } : {}) } },
+      } as any);
+    const num = (a: { _sum: { totalAmount: any } }) =>
+      Number(a._sum.totalAmount ?? 0);
+
+    const [
+      today, yesterday, w, wPrev, m, mPrev,
+      visits30, visitsPrev30,
+      toProcess, awaitingPayment, unanswered,
+      recent, statusRows, daily, top, inventory, customers30,
+    ] = await Promise.all([
+      paid(startOfToday),
+      paid(startOfYesterday, startOfToday),
+      paid(d7),
+      paid(d14, d7),
+      paid(d30),
+      paid(d60, d30),
+      visits(d30),
+      visits(d60, d30),
+      // پرداخت‌شده و هنوز در انتظار پردازش
+      this.prisma.order.count({
+        where: { tenantId, paymentStatus: 'SUCCESS', status: { in: ['PENDING', 'PROCESSING'] } },
+      }),
+      this.prisma.order.count({
+        where: { tenantId, paymentStatus: 'PENDING', status: 'PENDING', createdAt: { gte: d7 } },
+      }),
+      this.prisma.productQuestion.count({
+        where: { tenantId, answer: null },
+      } as any),
+      this.prisma.order.findMany({
+        where: { tenantId },
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          paymentStatus: true,
+          totalAmount: true,
+          createdAt: true,
+          customer: { select: { fullName: true, phone: true } },
+        },
+      }),
+      this.prisma.order.groupBy({
+        by: ['status'],
+        where: { tenantId, createdAt: { gte: d30 } },
+        _count: { _all: true },
+      }),
+      this.prisma.$queryRaw<{ period: Date; revenue: bigint; orders: bigint }[]>`
+        SELECT date_trunc('day', "createdAt") AS period,
+               SUM("totalAmount")::bigint AS revenue,
+               COUNT(*)::bigint AS orders
+        FROM "Order"
+        WHERE "tenantId" = ${tenantId}
+          AND "paymentStatus" = 'SUCCESS'
+          AND "createdAt" >= ${d30}
+        GROUP BY period
+        ORDER BY period ASC
+      `,
+      this.prisma.$queryRaw<{ id: string; title: string; qty: bigint; revenue: bigint }[]>`
+        SELECT oi."productId" AS id, p."title" AS title,
+               SUM(oi."quantity")::bigint AS qty,
+               SUM(oi."quantity" * oi."unitPrice")::bigint AS revenue
+        FROM "OrderItem" oi
+        JOIN "Order" o ON o."id" = oi."orderId"
+        JOIN "Product" p ON p."id" = oi."productId"
+        WHERE o."tenantId" = ${tenantId}
+          AND o."paymentStatus" = 'SUCCESS'
+          AND o."createdAt" >= ${d30}
+        GROUP BY oi."productId", p."title"
+        ORDER BY qty DESC
+        LIMIT 5
+      `,
+      this.inventoryReport(),
+      this.prisma.customer.count({
+        where: { tenantId, createdAt: { gte: d30 } },
+      }),
+    ]);
+
+    const orders30 = m._count._all;
+    return {
+      revenue: {
+        today: num(today),
+        yesterday: num(yesterday),
+        last7: num(w),
+        prev7: num(wPrev),
+        last30: num(m),
+        prev30: num(mPrev),
+      },
+      orders: {
+        today: today._count._all,
+        last7: w._count._all,
+        prev7: wPrev._count._all,
+        last30: orders30,
+        prev30: mPrev._count._all,
+      },
+      avgOrderValue30: orders30 ? Math.round(num(m) / orders30) : 0,
+      visits: { last30: visits30, prev30: visitsPrev30 },
+      conversion30: visits30 ? Math.round((orders30 / visits30) * 1000) / 10 : 0,
+      newCustomers30: customers30,
+      actions: {
+        toProcess,
+        awaitingPayment,
+        unansweredQuestions: unanswered,
+        lowStock: inventory.lowStock,
+        outOfStock: inventory.outOfStock,
+      },
+      lowItems: inventory.lowItems.slice(0, 5),
+      stockValue: inventory.stockValue,
+      productCount: inventory.productCount,
+      recentOrders: recent.map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        status: o.status,
+        paymentStatus: o.paymentStatus,
+        totalAmount: Number(o.totalAmount),
+        createdAt: o.createdAt,
+        customer: o.customer?.fullName || o.customer?.phone || '—',
+      })),
+      statusBreakdown: statusRows.map((r) => ({ status: r.status, count: r._count._all })),
+      daily: this.fillDaily(daily, 30),
+      topProducts: top.map((r) => ({
+        id: r.id,
+        title: r.title,
+        qty: Number(r.qty),
+        revenue: Number(r.revenue),
+      })),
+    };
+  }
+
   // ===================================================================
   // گزارشات تفصیلی پنل فروشنده (فروش، موجودی، مشتریان، پرفروش‌ها)
   // نکته: extension مربوط به prisma.scoped عملیات groupBy را پوشش نمی‌دهد،
