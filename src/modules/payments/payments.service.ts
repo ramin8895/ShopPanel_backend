@@ -189,7 +189,7 @@ export class PaymentsService {
             where: { id: orderId, stockApplied: false, paymentStatus: { not: 'SUCCESS' } },
             data: { stockApplied: true },
           });
-          if (c.count) await applyStock(tx, order.items, 'decrement', { strict: true });
+          if (c.count) await applyStock(tx, order.items, 'decrement', { strict: true, orderId });
         });
       } catch (e) {
         if (!(e instanceof OutOfStockError)) throw e;

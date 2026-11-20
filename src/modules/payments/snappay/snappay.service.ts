@@ -441,7 +441,7 @@ export class SnappPayService {
           },
         });
         if (!c.count) return false;
-        if (!order.stockApplied) await applyStock(tx, order.items, 'decrement', { strict: true });
+        if (!order.stockApplied) await applyStock(tx, order.items, 'decrement', { strict: true, orderId: order.id });
         return true;
       });
       if (!claimed) {

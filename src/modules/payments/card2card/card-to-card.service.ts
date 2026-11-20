@@ -296,7 +296,7 @@ export class CardToCardService {
             where: { id: orderId, stockApplied: false },
             data: { stockApplied: true },
           });
-          if (c.count) await applyStock(tx, order.items, 'decrement', { strict: true });
+          if (c.count) await applyStock(tx, order.items, 'decrement', { strict: true, orderId });
         }
         const claim = await tx.order.updateMany({
           where: { id: orderId, tenantId, paymentStatus: { not: 'SUCCESS' } },
@@ -358,7 +358,7 @@ export class CardToCardService {
         where: { id: orderId, stockApplied: true },
         data: { stockApplied: false },
       });
-      if (rel.count) await applyStock(tx, order.items, 'increment');
+      if (rel.count) await applyStock(tx, order.items, 'increment', { orderId });
       return true;
     });
     if (!done) throw new BadRequestException('وضعیت این سفارش تغییر کرده است؛ صفحه را تازه کنید');
@@ -412,7 +412,7 @@ export class CardToCardService {
               where: { orderId: o.id },
               select: { productId: true, variantId: true, quantity: true },
             });
-            await applyStock(tx, items, 'increment');
+            await applyStock(tx, items, 'increment', { orderId: o.id });
           }
           n++;
         });

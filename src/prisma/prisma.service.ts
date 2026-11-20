@@ -27,6 +27,10 @@ const TENANT_MODELS = new Set([
   'Redirect',
   'BlogPost',
   'BlogCategory',
+  'StockMovement',
+  'Supplier',
+  'Purchase',
+  'StoreExpense',
 ]);
 
 @Injectable()

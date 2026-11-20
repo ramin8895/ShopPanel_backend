@@ -287,7 +287,7 @@ export class OrdersService {
         });
         if (released.count) {
           // اقلام دارای تنوع: موجودی به همان تنوع برمی‌گردد (نه محصول مادر)
-          await applyStock(tx, order.items, 'increment');
+          await applyStock(tx, order.items, 'increment', { orderId: order.id });
         }
         return tx.order.update({
           where: { id },
