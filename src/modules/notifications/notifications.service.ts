@@ -24,6 +24,7 @@ const fmt = (n: number) => Math.round(Number(n)).toLocaleString('fa-IR');
 const GATEWAY_FA: Record<string, string> = {
   ZARINPAL: 'زرین‌پال',
   ZIBAL: 'زیبال',
+  PAYEXA: 'پی‌اکسا',
   TOROBPAY: 'ترب‌پی (اقساطی)',
   DIGIPAY: 'دیجی‌پی',
   SNAPPPAY: 'اسنپ‌پی (اقساطی)',

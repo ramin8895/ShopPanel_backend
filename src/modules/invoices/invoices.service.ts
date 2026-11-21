@@ -33,6 +33,7 @@ const GATEWAY_FA: Record<string, string> = {
   CARD_TO_CARD: 'کارت به کارت',
   ZARINPAL: 'آنلاین (زرین‌پال)',
   ZIBAL: 'آنلاین (زیبال)',
+  PAYEXA: 'کارت به کارت هوشمند (پی‌اکسا)',
   TOROBPAY: 'اقساطی (ترب‌پی)',
   DIGIPAY: 'آنلاین (دیجی‌پی)',
   SNAPPPAY: 'اقساطی (اسنپ‌پی)',
