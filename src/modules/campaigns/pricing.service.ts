@@ -115,14 +115,41 @@ export class PricingService {
     return items.map((p) => this.decorate(campaigns, p));
   }
 
-  decorate<T extends PriceTarget>(campaigns: ActiveCampaign[], p: T): Priced<T> {
+  decorate<T extends PriceTarget & { variants?: { price: unknown }[] }>(
+    campaigns: ActiveCampaign[],
+    p: T,
+  ): Priced<T> & { priceFrom: boolean } {
     const u = this.unit(campaigns, p);
+    const { variants, ...rest } = p as T & { variants?: { price: unknown }[] };
+
+    // محصول تنوع‌دار: قیمت هر تنوع = قیمت خودش یا (اگر نداشت) قیمت محصول. اگر قیمت
+    // اصلی خالی است (۰) و فقط تنوع‌ها قیمت دارند، کارت «از ارزان‌ترین» را نشان
+    // می‌دهد؛ وگرنه ۰ تومان دیده می‌شد. تنوعِ بدون هیچ قیمتی در محاسبه نمی‌آید.
+    if (variants?.length) {
+      const prices = variants
+        .map((v) => (v.price != null ? this.unit(campaigns, p, v.price).price : u.price))
+        .filter((x) => x > 0);
+      if (prices.length) {
+        const min = Math.min(...prices);
+        const max = Math.max(...prices);
+        const changed = min !== u.price;
+        return {
+          ...(rest as unknown as T),
+          price: String(min),
+          // قیمت خط‌خورده‌ی محصول برای قیمتِ جایگزین‌شده معنا ندارد
+          compareAtPrice: !changed && u.compareAtPrice != null ? String(u.compareAtPrice) : null,
+          campaign: changed ? null : badgeOf(u.campaign),
+          priceFrom: max > min,
+        } as Priced<T> & { priceFrom: boolean };
+      }
+    }
     return {
-      ...p,
+      ...(rest as unknown as T),
       price: String(u.price),
       compareAtPrice: u.compareAtPrice != null ? String(u.compareAtPrice) : null,
       campaign: badgeOf(u.campaign),
-    };
+      priceFrom: false,
+    } as Priced<T> & { priceFrom: boolean };
   }
 
   /**
