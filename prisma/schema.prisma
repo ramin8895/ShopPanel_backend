@@ -128,6 +128,8 @@ model Tenant {
   themeSettings Json?
   /// تنظیمات اسلایدر صفحه‌ی اصلی (حالت، پخش خودکار، چیدمان…) — نگاه کن به slider-settings.ts
   sliderSettings Json?
+  /// منوی سفارشی هدر/فوتر فروشگاه — نگاه کن به common/utils/menu-settings.ts
+  menuSettings  Json?
   /// چک‌لیست راه‌اندازی: { dismissedAt?, visitedStoreAt?, completedAt? }
   onboarding    Json?
   createdAt     DateTime     @default(now())
