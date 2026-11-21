@@ -58,6 +58,8 @@ import { AnnouncementsModule } from './modules/announcements/announcements.modul
 import { DigitalModule } from './modules/digital/digital.module';
 import { CustomOrdersModule } from './modules/custom-orders/custom-orders.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
+import { AccountingModule } from './modules/accounting/accounting.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -141,6 +143,9 @@ import { OnboardingModule } from './modules/onboarding/onboarding.module';
     DigitalModule,
     CustomOrdersModule,
     OnboardingModule,
+    // انبارداری و حسابداری فروشگاه (پلن حرفه‌ای)
+    InventoryModule,
+    AccountingModule,
     // ماژول‌های بعدی: UsersModule (admin)
   ],
   providers: [

@@ -26,6 +26,7 @@ export const PLAN_FEATURES = {
   SEO_TOOLS: 'ریدایرکت ۳۰۱ و مانیتور ۴۰۴',
   SEO_REPORTS: 'گزارش سلامت سئو، سرعت سایت و Search Console',
   GOOGLE_TRACKING: 'ردیابی گوگل (GA4، GTM، Google Ads)',
+  ACCOUNTING_INVENTORY: 'حسابداری و انبارداری (دفتر موجودی، خرید، هزینه، سود و زیان)',
 } as const;
 
 export type PlanFeature = keyof typeof PLAN_FEATURES;
@@ -127,6 +128,7 @@ export const PLANS: Record<PlanSlug, PlanDefinition> = {
       'گزارش سلامت سئو، سرعت سایت و Search Console',
       'ردیابی گوگل (GA4، GTM، Google Ads)',
       'CSS دلخواه برای ظاهر فروشگاه',
+      'حسابداری و انبارداری: دفتر موجودی، فاکتور خرید، هزینه‌ها و گزارش سود و زیان',
       'راه‌اندازی تحویلی و پشتیبانی اولویت‌دار',
     ],
   },

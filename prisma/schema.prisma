@@ -161,6 +161,10 @@ model Tenant {
   redirects         Redirect[]
   blogPosts         BlogPost[]
   blogCategories    BlogCategory[]
+  stockMovements    StockMovement[]
+  suppliers         Supplier[]
+  purchases         Purchase[]
+  storeExpenses     StoreExpense[]
 
   @@index([ownerId])
 }
@@ -288,6 +292,10 @@ model Product {
   price            Decimal       @db.Decimal(12, 0)
   compareAtPrice   Decimal?      @db.Decimal(12, 0)
   stock            Int           @default(0)
+  // حسابداری/انبار (پلن حرفه‌ای): بهای تمام‌شده‌ی هر واحد (میانگین موزون خریدها یا ورودی دستی)
+  // و آستانه‌ی هشدار «رو‌به‌اتمام» (null = پیش‌فرض ۳)
+  costPrice         Decimal?      @db.Decimal(12, 0)
+  lowStockThreshold Int?
   weight           Int? // گرم
   status           ProductStatus @default(ACTIVE)
 
@@ -323,6 +331,8 @@ model Product {
   variants    ProductVariant[]
   stockNotifs StockNotification[]
   files       ProductFile[]
+  stockMovements StockMovement[]
+  purchaseItems  PurchaseItem[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -376,6 +386,7 @@ model ProductVariant {
   sku       String?
   price     Decimal? @db.Decimal(12, 0) // اگر null باشد، از قیمت محصول استفاده می‌شود
   stock     Int      @default(0)
+  costPrice Decimal? @db.Decimal(12, 0) // بهای تمام‌شده‌ی واحد؛ null = از بهای محصول
   imageUrl  String?
   sortOrder Int      @default(0)
   isActive  Boolean  @default(true)
@@ -631,6 +642,8 @@ model OrderItem {
   unitPrice   Decimal  @db.Decimal(12, 0)
   // قیمت واحد قبل از رویداد فروش (null = بدون رویداد). برای ستون تخفیف فاکتور.
   listPrice   Decimal? @db.Decimal(12, 0)
+  // بهای تمام‌شده‌ی واحد در لحظه‌ی ثبت سفارش (snapshot) برای سود ناخالص؛ null = ثبت نشده بود
+  unitCost    Decimal? @db.Decimal(12, 0)
   campaignId  String? // رویداد اعمال‌شده (snapshot؛ بدون FK)
 
   // ساخت سفارشی (snapshot لحظه‌ی سفارش):
@@ -1595,4 +1608,153 @@ model PlatformExpense {
 
   @@index([date])
   @@index([category])
+}
+
+// ====================================
+// STORE ACCOUNTING & INVENTORY (حسابداری و انبارداری فروشگاه — پلن حرفه‌ای)
+// ====================================
+
+enum StockMovementType {
+  INITIAL // موجودی اولیه
+  SALE // کسر بابت سفارش (رزرو)
+  SALE_CANCEL // برگشت بابت لغو/رهاشدن سفارش
+  PURCHASE // ورود کالا از خرید تأمین‌کننده
+  ADJUSTMENT // اصلاح دستی (+/-)
+  COUNT // اصلاح بعد از انبارگردانی
+  DAMAGE // ضایعات/مفقودی
+}
+
+// دفتر حرکت موجودی: هر تغییر موجودی (فروش، خرید، اصلاح…) یک ردیف.
+// quantity علامت‌دار است (+ ورود، − خروج). برای همه‌ی پلن‌ها ثبت می‌شود تا با
+// ارتقا، تاریخچه کامل باشد؛ فقط مشاهده/گزارشش قفل پلن حرفه‌ای است.
+model StockMovement {
+  id          String            @id @default(uuid())
+  tenantId    String
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId   String? // بدون FK: حذف تنوع تاریخچه را پاک نکند
+  type        StockMovementType
+  quantity    Int
+  stockBefore Int?
+  stockAfter  Int?
+  unitCost    Decimal?          @db.Decimal(12, 0)
+  orderId     String? // snapshot بدون FK
+  purchaseId  String? // snapshot بدون FK
+  note        String?
+  actorId     String?
+  createdAt   DateTime          @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, productId, createdAt])
+  @@index([orderId])
+}
+
+model Supplier {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  phone     String?
+  address   String?
+  note      String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchases Purchase[]
+
+  @@index([tenantId])
+}
+
+enum PurchaseStatus {
+  DRAFT // پیش‌نویس: هنوز وارد انبار نشده
+  RECEIVED // دریافت‌شده: موجودی اضافه و بهای تمام‌شده به‌روز شده
+  CANCELLED // فقط پیش‌نویس قابل لغو است
+}
+
+// فاکتور خرید از تأمین‌کننده. با «دریافت»، موجودی زیاد و بهای تمام‌شده
+// (میانگین موزون) به‌روز می‌شود. مانده‌ی پرداخت‌نشده = بدهی به تأمین‌کننده.
+model Purchase {
+  id          String         @id @default(uuid())
+  tenantId    String
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplierId  String?
+  supplier    Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  number      Int            @default(autoincrement())
+  status      PurchaseStatus @default(DRAFT)
+  date        DateTime       @default(now())
+  dueDate     DateTime?
+  totalAmount Decimal        @default(0) @db.Decimal(12, 0)
+  paidAmount  Decimal        @default(0) @db.Decimal(12, 0)
+  note        String?
+  receivedAt  DateTime?
+  createdById String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  items    PurchaseItem[]
+  payments PurchasePayment[]
+
+  @@index([tenantId, date])
+  @@index([tenantId, status])
+  @@index([supplierId])
+}
+
+model PurchaseItem {
+  id         String   @id @default(uuid())
+  purchaseId String
+  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id])
+  variantId  String?
+  quantity   Int
+  unitCost   Decimal  @db.Decimal(12, 0)
+
+  @@index([purchaseId])
+  @@index([productId])
+}
+
+model PurchasePayment {
+  id         String   @id @default(uuid())
+  tenantId   String
+  purchaseId String
+  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  amount     Decimal  @db.Decimal(12, 0)
+  paidAt     DateTime @default(now())
+  method     String? // نقد، کارت، چک…
+  note       String?
+  createdAt  DateTime @default(now())
+
+  @@index([purchaseId])
+  @@index([tenantId, paidAt])
+}
+
+enum StoreExpenseCategory {
+  RENT // اجاره
+  SALARY // حقوق و دستمزد
+  ADS // تبلیغات
+  SHIPPING // ارسال و بسته‌بندی
+  UTILITIES // قبوض و خدمات
+  SOFTWARE // نرم‌افزار و اشتراک
+  TAX // مالیات و عوارض
+  OTHER
+}
+
+// هزینه‌های جاری فروشگاه (بهای خرید کالا این‌جا نیست؛ از فاکتور خرید/بهای تمام‌شده می‌آید)
+model StoreExpense {
+  id          String               @id @default(uuid())
+  tenantId    String
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title       String
+  amount      Decimal              @db.Decimal(12, 0)
+  category    StoreExpenseCategory @default(OTHER)
+  date        DateTime
+  note        String?
+  createdById String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  @@index([tenantId, date])
+  @@index([tenantId, category])
 }

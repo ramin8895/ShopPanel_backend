@@ -494,7 +494,7 @@ export class TorobPayService {
         });
         if (!c.count) return false;
         if (opts.reserveFirst && !order.stockApplied) {
-          await applyStock(tx, order.items, 'decrement', { strict: true });
+          await applyStock(tx, order.items, 'decrement', { strict: true, orderId: order.id });
         }
         return true;
       });
@@ -542,7 +542,7 @@ export class TorobPayService {
         const o = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
         if (!o || o.paymentState !== S.VERIFYING || o.paymentStatus !== 'PENDING') return false;
         if (!o.stockApplied) {
-          await applyStock(tx, o.items, 'decrement', { strict: true });
+          await applyStock(tx, o.items, 'decrement', { strict: true, orderId: o.id });
         }
         const c = await tx.order.updateMany({
           where: { id: orderId, paymentState: S.VERIFYING, paymentStatus: 'PENDING', stockApplied: o.stockApplied },
@@ -640,7 +640,7 @@ export class TorobPayService {
             }
           : { paymentState: S.TOKEN_ISSUED, stockApplied: false },
       });
-      if (c.count && o.stockApplied) await applyStock(tx, o.items, 'increment');
+      if (c.count && o.stockApplied) await applyStock(tx, o.items, 'increment', { orderId: o.id });
     });
     return { ok: false, reason: toFailed ? 'failed' : 'pending' };
   }

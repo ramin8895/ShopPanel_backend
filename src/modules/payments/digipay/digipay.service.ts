@@ -429,7 +429,7 @@ export class DigiPayService {
         });
         if (!c.count) return false;
         if (!order.stockApplied) {
-          await applyStock(tx, order.items, 'decrement', { strict: true });
+          await applyStock(tx, order.items, 'decrement', { strict: true, orderId: order.id });
         }
         return true;
       });
@@ -568,7 +568,7 @@ export class DigiPayService {
         where: { orderId },
         select: { productId: true, variantId: true, quantity: true },
       });
-      await applyStock(tx, items, 'increment');
+      await applyStock(tx, items, 'increment', { orderId });
     });
   }
 

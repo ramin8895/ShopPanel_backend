@@ -1446,6 +1446,8 @@ export class StorefrontService {
           quantity: item.quantity,
           unitPrice: u.price,
           listPrice: u.listPrice,
+          // بهای تمام‌شده‌ی لحظه‌ی سفارش (snapshot برای سود ناخالص)؛ تنوع، سپس محصول
+          unitCost: variant.costPrice ?? product.costPrice ?? null,
           campaignId: u.campaign?.id ?? null,
           couponEligible: !u.campaign || u.campaign.allowCoupons,
         };
@@ -1464,6 +1466,7 @@ export class StorefrontService {
         quantity: item.quantity,
         unitPrice: u.price,
         listPrice: u.listPrice,
+        unitCost: product.costPrice ?? null,
         campaignId: u.campaign?.id ?? null,
         couponEligible: !u.campaign || u.campaign.allowCoupons,
       };
@@ -1674,6 +1677,7 @@ export class StorefrontService {
               quantity: li.quantity,
               unitPrice: li.unitPrice,
               listPrice: li.listPrice,
+              unitCost: li.unitCost,
               campaignId: li.campaignId,
               ...(li.isCustom ? { isCustom: true, customStatus: 'AWAITING' } : {}),
             })),
@@ -1690,7 +1694,7 @@ export class StorefrontService {
       // ترب‌پی چرخه‌ی رزرو خودش را دارد (reserveFirst در TorobPayService).
       // strict: دو سفارش همزمان روی آخرین موجودی، موجودی را منفی نکنند
       if (reserveNow) {
-        await applyStock(tx, lineItems, 'decrement', { strict: true });
+        await applyStock(tx, lineItems, 'decrement', { strict: true, orderId: created.id });
       }
 
       // کسر امتیاز خرج‌شده + ثبت در تاریخچه
