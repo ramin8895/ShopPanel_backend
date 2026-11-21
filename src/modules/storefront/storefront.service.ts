@@ -30,6 +30,7 @@ import { SeoService } from '../seo/seo.service';
 import { trackingAllowedForHost } from '../seo/seo.types';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
 import { normalizeSliderSettings, safeLink } from '../../common/utils/slider-settings';
+import { collectRefs, normalizeMenuSettings, resolveMenu } from '../../common/utils/menu-settings';
 import { DigitalService } from '../digital/digital.service';
 import { DIGITAL_STOCK } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
@@ -198,6 +199,7 @@ export class StorefrontService {
         subdomain: true,
         logoUrl: true,
         themeSettings: true,
+        menuSettings: true,
         settings: {
           select: {
             phone: true,
@@ -226,6 +228,7 @@ export class StorefrontService {
     });
     if (!tenant) throw new NotFoundException('فروشگاه پیدا نشد');
 
+    const { menuSettings: menuRaw, ...tenantRest } = tenant as any;
     const { seoSettings, trackingSettings, ...settings } = tenant.settings ?? ({} as any);
     const seo = await this.seo.getSettings(tenantId);
     const platformDomain = this.config.get<string>('PLATFORM_DOMAIN') ?? 'platform.com';
@@ -257,8 +260,11 @@ export class StorefrontService {
       }),
     ]);
 
+    const menu = await this.publicMenu(tenantId, menuRaw, blogCount > 0);
+
     return {
-      ...tenant,
+      ...tenantRest,
+      menu,
       blog: { count: blogCount, latest: blogLatest },
       catalog: {
         custom: catalog.custom,
@@ -291,6 +297,44 @@ export class StorefrontService {
       },
       tracking,
     };
+  }
+
+  /** منوی سفارشی (null = فروشنده منو نساخته → storefront منوی پیش‌فرضِ دسته‌ها را نشان می‌دهد) */
+  private async publicMenu(tenantId: string, raw: unknown, hasBlog: boolean) {
+    const s = normalizeMenuSettings(raw);
+    if (s.header.length === 0 && s.footer.columns.length === 0) return null;
+    const refs = collectRefs(s);
+    const needAll = JSON.stringify(s).includes('"type":"categories"');
+    type Cat = { id: string; name: string; slug: string; parentId: string | null };
+    type Named = { slug: string; title: string };
+    const [cats, pages, products]: [Cat[], Named[], Named[]] = await Promise.all([
+      refs.category.size || needAll
+        ? this.prisma.category.findMany({
+            where: { tenantId },
+            orderBy: { sortOrder: 'asc' },
+            select: { id: true, name: true, slug: true, parentId: true },
+          })
+        : Promise.resolve([] as Cat[]),
+      refs.page.size
+        ? this.prisma.page.findMany({
+            where: { tenantId, isPublished: true, slug: { in: [...refs.page] } },
+            select: { slug: true, title: true },
+          })
+        : Promise.resolve([] as Named[]),
+      refs.product.size
+        ? this.prisma.product.findMany({
+            where: { tenantId, status: 'ACTIVE', slug: { in: [...refs.product] } },
+            select: { slug: true, title: true },
+          })
+        : Promise.resolve([] as Named[]),
+    ]);
+    return resolveMenu(s, {
+      categories: new Map(cats.map((c) => [c.slug, c])),
+      allCategories: cats,
+      pages: new Map(pages.map((p) => [p.slug, p])),
+      products: new Map(products.map((p) => [p.slug, p])),
+      hasBlog,
+    });
   }
 
   /**

@@ -20,6 +20,7 @@ import { ProductsModule } from './modules/products/products.module';
 import { DomainsModule } from './modules/domains/domains.module';
 import { BrandsModule } from './modules/brands/brands.module';
 import { SlidesModule } from './modules/slides/slides.module';
+import { MenuModule } from './modules/menu/menu.module';
 import { PagesModule } from './modules/pages/pages.module';
 import { ReviewsModule } from './modules/reviews/reviews.module';
 import { StaffModule } from './modules/staff/staff.module';
@@ -98,6 +99,7 @@ import { AccountingModule } from './modules/accounting/accounting.module';
     DomainsModule,
     BrandsModule,
     SlidesModule,
+    MenuModule,
     PagesModule,
     ReviewsModule,
     StaffModule,
