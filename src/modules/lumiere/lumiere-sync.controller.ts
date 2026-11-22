@@ -5,6 +5,7 @@ import {
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { LumiereService } from './lumiere.service';
 import { Public } from '../../common/decorators/auth.decorators';
@@ -20,6 +21,7 @@ import { Public } from '../../common/decorators/auth.decorators';
  * می‌شد با یک امضای معتبر، `tenantId` را عوض کرد و کاتالوگ فروشگاه دیگری را
  * خواند.
  */
+@SkipThrottle() // the HMAC signature is the protection; a full sync makes many calls/min
 @Controller('lumiere/sync')
 export class LumiereSyncController {
   constructor(private readonly lumiere: LumiereService) {}

@@ -285,6 +285,7 @@ model Product {
   title            String
   slug             String
   sku              String?
+  barcode          String? // بارکد GTIN/EAN (۸ تا ۱۴ رقم)؛ لومیر برای ادغام کالای یکسان از آن استفاده می‌کند
   shortDescription String? // توضیح کوتاه (بالای صفحه)
   description      String? // توضیح بلند (تب توضیحات)
   metaTitle        String? // عنوان سئو (خالی = عنوان محصول)

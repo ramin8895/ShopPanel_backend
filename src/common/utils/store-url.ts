@@ -31,6 +31,41 @@ export async function resolveStoreBaseUrl(
 }
 
 /**
+ * Batch version of {@link resolveStoreBaseUrl} (same rules, two queries total
+ * instead of two per store). Used by the Lumiere merchants feed.
+ */
+export async function resolveStoreBaseUrls(
+  prisma: Pick<PrismaClient, 'domain'>,
+  config: ConfigService,
+  tenants: { id: string; subdomain: string }[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (config.get<string>('nodeEnv') !== 'production') {
+    const dev = config.get<string>('STOREFRONT_DEV_URL') || 'http://localhost:3001';
+    for (const t of tenants) out.set(t.id, dev);
+    return out;
+  }
+
+  const domains = await prisma.domain.findMany({
+    where: {
+      tenantId: { in: tenants.map((t) => t.id) },
+      status: 'VERIFIED',
+      sslStatus: 'ISSUED',
+    },
+    orderBy: { createdAt: 'asc' },
+    select: { tenantId: true, domain: true },
+  });
+  // oldest first, so the first row per tenant wins (same as resolveStoreBaseUrl)
+  for (const d of domains) if (!out.has(d.tenantId)) out.set(d.tenantId, `https://${d.domain}`);
+
+  const platform = config.get<string>('platformDomain') || 'nexcart.ir';
+  for (const t of tenants) {
+    if (!out.has(t.id)) out.set(t.id, `https://${t.subdomain}.${platform}`);
+  }
+  return out;
+}
+
+/**
  * آدرس مطلق فایل آپلودی. عکس‌ها به‌صورت «/uploads/x.jpg» ذخیره می‌شوند و
  * از روی دامنه‌ی API سرو می‌شوند، نه دامنه‌ی فروشگاه.
  */

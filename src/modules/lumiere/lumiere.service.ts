@@ -1,16 +1,37 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClsService } from 'nestjs-cls';
+import { PricingService } from '../campaigns/pricing.service';
+import {
+  absoluteAssetUrl,
+  resolveStoreBaseUrl,
+  resolveStoreBaseUrls,
+} from '../../common/utils/store-url';
+import {
+  isCustomProduct,
+  isPriceOnRequest,
+  normalizeCatalogSettings,
+} from '../../common/utils/catalog-settings';
 
 /**
  * تنظیماتی که در `Integration.config` (type = LUMIERE) ذخیره می‌شود.
  * همه‌ی فیلدها اختیاری‌اند تا رکوردهای قدیمی هم بدون مهاجرت کار کنند.
  */
 export interface LumiereConfig {
-  /** همگام‌سازی فعال است؟ */
+  /**
+   * همگام‌سازی فعال است؟ پیش‌فرض روشن: فقط `enabled: false` صریح خاموش است
+   * (فروشگاهِ بدون رکورد Integration هم در لومیر دیده می‌شود).
+   */
   enabled?: boolean;
+  /** شماره‌ی تماس فروشگاه در لومیر نمایش داده شود؟ (پیش‌فرض بله) */
+  showPhone?: boolean;
   /** همگام‌سازی خودکار (زمان‌بندی‌شده) یا فقط دستی */
   autoSync?: boolean;
   /** محصولاتی که فروشنده از لومیر پنهان کرده */
@@ -28,6 +49,10 @@ export interface LumiereConfig {
 }
 
 const MAX_SKEW_MS = 5 * 60 * 1000;
+
+/** Default-on: only an explicit `enabled: false` switches a store off. */
+export const isLumiereEnabled = (config: LumiereConfig): boolean =>
+  config.enabled !== false;
 
 /**
  * سرویس یکپارچه‌سازی «لومیر».
@@ -48,6 +73,7 @@ export class LumiereService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly cls: ClsService,
+    private readonly pricing: PricingService,
   ) {}
 
   private get secret(): string {
@@ -56,12 +82,8 @@ export class LumiereService {
 
   private get lumiereApiUrl(): string {
     return (
-      this.config.get<string>('LUMIERE_API_URL') ?? 'https://api.lumiere.ir'
+      this.config.get<string>('LUMIERE_API_URL') ?? 'http://127.0.0.1:4100'
     ).replace(/\/$/, '');
-  }
-
-  private get platformDomain(): string {
-    return this.config.get<string>('PLATFORM_DOMAIN') ?? 'nexcart.ir';
   }
 
   // ============================================================ امضای HMAC ==
@@ -121,7 +143,8 @@ export class LumiereService {
     const config = (integration?.config as LumiereConfig | null) ?? {};
 
     return {
-      enabled: config.enabled === true && integration?.status === 'CONNECTED',
+      enabled: isLumiereEnabled(config),
+      showPhone: config.showPhone !== false,
       autoSync: config.autoSync !== false,
       excludedProductIds: config.excludedProductIds ?? [],
       excludedCategoryIds: config.excludedCategoryIds ?? [],
@@ -196,6 +219,7 @@ export class LumiereService {
       next.freeShippingAbove =
         Number.isFinite(amount) && amount > 0 ? Math.round(amount) : null;
     }
+    if (typeof input.showPhone === 'boolean') next.showPhone = input.showPhone;
     if (input.city !== undefined) {
       next.city = String(input.city ?? '').trim().slice(0, 60) || null;
     }
@@ -258,7 +282,7 @@ export class LumiereService {
     const tenantId = this.cls.get<string>('tenantId');
     const current = await this.readConfig(tenantId);
 
-    if (current.enabled !== true) {
+    if (!isLumiereEnabled(current)) {
       throw new BadRequestException(
         'ابتدا همگام‌سازی با لومیر را فعال کنید.',
       );
@@ -319,20 +343,13 @@ export class LumiereService {
   /**
    * فهرست فروشگاه‌هایی که لومیر باید بشناسد.
    *
-   * فروشگاه‌های غیرفعال هم برگردانده می‌شوند (با `syncEnabled: false`) تا لومیر
-   * بداند محصولاتشان را بازنشسته کند؛ اگر اصلاً برنگردانیم، لومیر تفاوت
-   * «حذف‌شده» و «هرگز وجود نداشته» را نمی‌فهمد.
+   * همه‌ی فروشگاه‌ها برمی‌گردند (نه فقط آن‌هایی که رکورد Integration دارند)،
+   * چون لومیر پیش‌فرض روشن است. فروشگاه غیرفعال یا خاموش هم با
+   * `syncEnabled: false` می‌آید تا لومیر بداند محصولاتش را بازنشسته کند؛ اگر
+   * اصلاً برنگردد، لومیر تفاوت «حذف‌شده» و «هرگز وجود نداشته» را نمی‌فهمد.
    */
   async listMerchantsForSync() {
-    const integrations = await this.prisma.integration.findMany({
-      where: { type: 'LUMIERE' },
-      select: { tenantId: true, config: true, status: true },
-    });
-
-    if (integrations.length === 0) return { items: [] };
-
     const tenants = await this.prisma.tenant.findMany({
-      where: { id: { in: integrations.map((i) => i.tenantId) } },
       select: {
         id: true,
         name: true,
@@ -342,65 +359,57 @@ export class LumiereService {
         settings: {
           select: { phone: true, description: true, address: true },
         },
-        domains: {
-          where: { status: 'VERIFIED' },
-          select: { domain: true },
-          take: 1,
-        },
+        subscription: { select: { status: true, expiresAt: true } },
       },
     });
+    if (tenants.length === 0) return { items: [] };
+
+    const [integrations, storeUrls, ratings] = await Promise.all([
+      this.prisma.integration.findMany({
+        where: { type: 'LUMIERE' },
+        select: { tenantId: true, config: true },
+      }),
+      resolveStoreBaseUrls(this.prisma, this.config, tenants),
+      this.merchantRatings(),
+    ]);
 
     const configByTenant = new Map(
       integrations.map((i) => [
         i.tenantId,
-        {
-          config: (i.config as LumiereConfig | null) ?? {},
-          status: i.status,
-        },
+        (i.config as LumiereConfig | null) ?? {},
       ]),
     );
 
-    const publicBaseUrl =
-      this.config.get<string>('PUBLIC_BASE_URL') ?? '';
+    const now = Date.now();
+    const items = tenants.map((tenant) => {
+      const config = configByTenant.get(tenant.id) ?? {};
+      const rating = ratings.get(tenant.id) ?? { average: 0, count: 0 };
+      const subscriptionActive =
+        tenant.subscription?.status === 'ACTIVE' &&
+        tenant.subscription.expiresAt.getTime() > now;
+      const showPhone = config.showPhone !== false;
 
-    const items = await Promise.all(
-      tenants.map(async (tenant) => {
-        const entry = configByTenant.get(tenant.id);
-        const config = entry?.config ?? {};
-
-        // دامنه‌ی اختصاصیِ تأییدشده اولویت دارد، وگرنه ساب‌دامین.
-        const storeUrl = tenant.domains[0]?.domain
-          ? `https://${tenant.domains[0].domain}`
-          : `https://${tenant.subdomain}.${this.platformDomain}`;
-
-        const rating = await this.merchantRating(tenant.id);
-
-        return {
-          tenantId: tenant.id,
-          name: tenant.name,
-          subdomain: tenant.subdomain,
-          storeUrl,
-          logoUrl: tenant.logoUrl
-            ? this.absoluteUrl(tenant.logoUrl, publicBaseUrl)
-            : null,
-          description: tenant.settings?.description ?? null,
-          phone: tenant.settings?.phone ?? null,
-          city: config.city ?? null,
-          ratingAvg: rating.average,
-          ratingCount: rating.count,
-          shippingHours: config.shippingHours ?? null,
-          freeShippingAbove: config.freeShippingAbove ?? null,
-          // فروشگاه فقط وقتی همگام می‌شود که هم خودش فعال باشد و هم
-          // یکپارچه‌سازی را روشن کرده باشد.
-          syncEnabled:
-            config.enabled === true &&
-            entry?.status === 'CONNECTED' &&
-            tenant.status === 'ACTIVE',
-          isActive: tenant.status === 'ACTIVE',
-          excludedCategoryIds: config.excludedCategoryIds ?? [],
-        };
-      }),
-    );
+      return {
+        tenantId: tenant.id,
+        name: tenant.name,
+        subdomain: tenant.subdomain,
+        storeUrl: storeUrls.get(tenant.id),
+        logoUrl: absoluteAssetUrl(this.config, tenant.logoUrl),
+        description: tenant.settings?.description ?? null,
+        phone: showPhone ? (tenant.settings?.phone ?? null) : null,
+        showPhone,
+        city: config.city ?? null,
+        ratingAvg: rating.average,
+        ratingCount: rating.count,
+        shippingHours: config.shippingHours ?? null,
+        freeShippingAbove: config.freeShippingAbove ?? null,
+        // Default-on: only an explicit opt-out or an inactive store is off.
+        syncEnabled: isLumiereEnabled(config) && tenant.status === 'ACTIVE',
+        isActive: tenant.status === 'ACTIVE',
+        subscriptionActive,
+        excludedCategoryIds: config.excludedCategoryIds ?? [],
+      };
+    });
 
     return { items };
   }
@@ -419,31 +428,28 @@ export class LumiereService {
     limit?: number;
   }) {
     const limit = Math.min(500, Math.max(1, params.limit ?? 200));
+    const empty = { items: [], nextCursor: null, total: 0 };
 
     const integration = await this.prisma.integration.findUnique({
       where: { tenantId_type: { tenantId: params.tenantId, type: 'LUMIERE' } },
-      select: { config: true, status: true },
+      select: { config: true },
     });
 
     const config = (integration?.config as LumiereConfig | null) ?? {};
-    if (config.enabled !== true || integration?.status !== 'CONNECTED') {
-      return { items: [], nextCursor: null, total: 0 };
-    }
+    if (!isLumiereEnabled(config)) return empty;
 
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: params.tenantId },
-      select: { subdomain: true, status: true, domains: {
-        where: { status: 'VERIFIED' }, select: { domain: true }, take: 1,
-      } },
+      select: { status: true, settings: { select: { catalogSettings: true } } },
     });
-    if (!tenant || tenant.status !== 'ACTIVE') {
-      return { items: [], nextCursor: null, total: 0 };
-    }
+    if (!tenant || tenant.status !== 'ACTIVE') return empty;
 
-    const storeBase = tenant.domains[0]?.domain
-      ? `https://${tenant.domains[0].domain}`
-      : `https://${tenant.subdomain}.${this.platformDomain}`;
-    const publicBaseUrl = this.config.get<string>('PUBLIC_BASE_URL') ?? '';
+    const catalog = normalizeCatalogSettings(tenant.settings?.catalogSettings);
+    const storeBase = await resolveStoreBaseUrl(
+      this.prisma,
+      this.config,
+      params.tenantId,
+    );
 
     const since = params.since ? new Date(params.since) : null;
     const cursor = this.decodeCursor(params.cursor);
@@ -465,7 +471,7 @@ export class LumiereService {
         : {}),
     };
 
-    const [products, total] = await Promise.all([
+    const [products, total, categories, campaigns] = await Promise.all([
       this.prisma.product.findMany({
         where,
         orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
@@ -475,57 +481,89 @@ export class LumiereService {
           attributes: true,
           variants: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } },
           brand: { select: { name: true } },
-          category: { select: { id: true, name: true, parent: { select: { name: true } } } },
         },
       }),
       this.prisma.product.count({ where }),
+      // The whole (small) category tree: chain + path are computed in memory,
+      // so any nesting depth works and there is no per-product query.
+      this.prisma.category.findMany({
+        where: { tenantId: params.tenantId },
+        select: { id: true, name: true, parentId: true },
+      }),
+      // Same price source as the store page and the Torob feed (sale events).
+      this.pricing.active(params.tenantId),
     ]);
+
+    const categoryById = new Map(categories.map((c) => [c.id, c]));
+    const chainOf = (categoryId: string | null) => {
+      const chain: { id: string; name: string }[] = [];
+      const seen = new Set<string>();
+      let cur = categoryId ? categoryById.get(categoryId) : undefined;
+      while (cur && !seen.has(cur.id) && chain.length < 10) {
+        seen.add(cur.id);
+        chain.push({ id: cur.id, name: cur.name });
+        cur = cur.parentId ? categoryById.get(cur.parentId) : undefined;
+      }
+      return chain; // own category first, then ancestors
+    };
 
     const excludedProducts = new Set(config.excludedProductIds ?? []);
     const excludedCategories = new Set(config.excludedCategoryIds ?? []);
 
     const items = products.map((product) => {
+      const chain = chainOf(product.categoryId);
+      const chainIds = chain.map((c) => c.id);
       const hidden =
         excludedProducts.has(product.id) ||
-        (product.categoryId ? excludedCategories.has(product.categoryId) : false);
+        chainIds.some((id) => excludedCategories.has(id));
 
-      const categoryPath = product.category
-        ? [product.category.parent?.name, product.category.name]
-            .filter(Boolean)
-            .join('/')
+      const categoryPath = chain.length
+        ? [...chain].reverse().map((c) => c.name).join('/')
         : null;
+
+      const unit = this.pricing.unit(campaigns, product);
 
       return {
         id: product.id,
         title: product.title,
         slug: product.slug,
         sku: product.sku,
-        // نکس‌کارت فعلاً فیلد بارکد ندارد؛ لومیر با برند+مدل تطبیق می‌دهد.
-        gtin: null,
+        barcode: product.barcode,
+        gtin: product.barcode,
         shortDescription: product.shortDescription,
         description: product.description,
-        price: Number(product.price),
-        compareAtPrice: product.compareAtPrice
-          ? Number(product.compareAtPrice)
-          : null,
+        price: unit.price,
+        compareAtPrice: unit.compareAtPrice,
         stock: product.stock,
         status: product.status,
         weightGr: product.weight,
         brandName: product.brand?.name ?? null,
         categoryPath,
-        images: product.images.map((image) =>
-          this.absoluteUrl(image.url, publicBaseUrl),
-        ),
-        productUrl: `${storeBase}/product/${product.slug}`,
+        categoryId: product.categoryId,
+        categoryChainIds: chainIds,
+        priceOnRequest: isPriceOnRequest(product, catalog),
+        isDigital: product.isDigital,
+        customOrder: isCustomProduct(product, catalog),
+        images: product.images
+          .map((image) => absoluteAssetUrl(this.config, image.url))
+          .filter((url): url is string => !!url),
+        productUrl: `${storeBase}/product/${encodeURIComponent(product.slug)}`,
         attributes: product.attributes.map((attribute) => ({
           name: attribute.name,
           value: attribute.value,
         })),
         variants: product.variants.map((variant) => ({
+          id: variant.id,
           name: variant.name,
-          price: variant.price ? Number(variant.price) : null,
+          sku: variant.sku,
+          // null keeps meaning "same as the product price" (already sale-priced).
+          price:
+            variant.price != null
+              ? this.pricing.unit(campaigns, product, variant.price).price
+              : null,
           stock: variant.stock,
           options: variant.options,
+          imageUrl: absoluteAssetUrl(this.config, variant.imageUrl),
         })),
         updatedAt: product.updatedAt.toISOString(),
         hidden,
@@ -562,8 +600,9 @@ export class LumiereService {
       create: {
         tenantId,
         type: 'LUMIERE',
-        status: status ?? (config.enabled ? 'CONNECTED' : 'DISCONNECTED'),
-        connectedAt: config.enabled ? new Date() : null,
+        status:
+          status ?? (isLumiereEnabled(config) ? 'CONNECTED' : 'DISCONNECTED'),
+        connectedAt: isLumiereEnabled(config) ? new Date() : null,
         config: config as object,
       },
       update: {
@@ -574,26 +613,25 @@ export class LumiereService {
     });
   }
 
-  /** میانگین امتیاز نظرات تأییدشده‌ی فروشگاه — سیگنال اعتماد در لومیر */
-  private async merchantRating(
-    tenantId: string,
-  ): Promise<{ average: number; count: number }> {
-    const result = await this.prisma.review.aggregate({
-      where: { tenantId, status: 'APPROVED' },
+  /** میانگین امتیاز نظرات تأییدشده‌ی همه‌ی فروشگاه‌ها — یک کوئری (نه یکی برای هر فروشگاه) */
+  private async merchantRatings(): Promise<
+    Map<string, { average: number; count: number }>
+  > {
+    const rows = await this.prisma.review.groupBy({
+      by: ['tenantId'],
+      where: { status: 'APPROVED' },
       _avg: { rating: true },
       _count: { _all: true },
     });
-    return {
-      average: Number((result._avg.rating ?? 0).toFixed(2)),
-      count: result._count._all,
-    };
-  }
-
-  /** آدرس‌های نسبیِ آپلود (`/uploads/x.jpg`) را مطلق می‌کند. */
-  private absoluteUrl(url: string, baseUrl: string): string {
-    if (!url) return '';
-    if (/^https?:\/\//i.test(url)) return url;
-    return `${baseUrl.replace(/\/$/, '')}${url.startsWith('/') ? '' : '/'}${url}`;
+    return new Map(
+      rows.map((r) => [
+        r.tenantId,
+        {
+          average: Number((r._avg.rating ?? 0).toFixed(2)),
+          count: r._count._all,
+        },
+      ]),
+    );
   }
 
   private encodeCursor(updatedAt: Date, id: string): string {
@@ -634,6 +672,75 @@ export class LumiereService {
       );
     }
     return result !== null;
+  }
+
+  /**
+   * Pass-through of a super-admin request to lumiere-api's `/api/admin/*`
+   * (category tree, mapping desk, shops, sync monitor).
+   *
+   * Only the path segment after `/admin/lumiere/` is accepted and it is
+   * validated against a strict pattern, and the target host is fixed by env, so
+   * a caller can never point this at another URL.
+   */
+  async proxyAdmin(
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    rest: string,
+    query: Record<string, unknown>,
+    body: unknown,
+  ): Promise<{ status: number; body: unknown }> {
+    if (!/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/.test(rest)) {
+      throw new BadRequestException('مسیر نامعتبر است.');
+    }
+    if (!this.secret) {
+      throw new BadGatewayException('LUMIERE_SYNC_SECRET تنظیم نشده است.');
+    }
+
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      for (const v of Array.isArray(value) ? value : [value]) {
+        if (typeof v === 'string' || typeof v === 'number') {
+          params.append(key, String(v));
+        }
+      }
+    }
+    const qs = params.toString();
+    const path = `/api/admin/${rest}${qs ? `?${qs}` : ''}`;
+
+    const timestamp = String(Date.now());
+    const signature = LumiereService.sign(this.secret, timestamp, method, path);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const response = await fetch(`${this.lumiereApiUrl}${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-lumiere-timestamp': timestamp,
+          'x-lumiere-signature': signature,
+        },
+        body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      let parsed: unknown = text;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {
+        /* keep text */
+      }
+      return { status: response.status, body: parsed };
+    } catch (error) {
+      const err = error as Error;
+      this.logger.warn(
+        `admin proxy ${method} ${path} failed: ${
+          err.name === 'AbortError' ? 'timeout' : err.message
+        }`,
+      );
+      throw new BadGatewayException('ارتباط با لومیر برقرار نشد.');
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** فراخوانی امضاشده‌ی API لومیر. در صورت خطا `null` برمی‌گرداند. */
