@@ -217,6 +217,8 @@ export class StorefrontService {
             googleSiteVerification: true,
             enamadCode: true,
             zarinpalCode: true,
+            returnPolicyEnabled: true,
+            returnPolicyText: true,
             footerBrandText: true,
             footerBrandUrl: true,
             footerBrandImageUrl: true,
