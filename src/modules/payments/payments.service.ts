@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentGateway } from './gateways/payment-gateway.interface';
 import { createGateway, DEFAULT_GATEWAY } from './gateways/gateway.factory';
 import { MockGateway } from './gateways/mock.gateway';
+import { payexaAmountOk } from './gateways/payexa.gateway';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { resolveStoreBaseUrl } from '../../common/utils/store-url';
@@ -87,6 +88,11 @@ export class PaymentsService {
 
     const setting = await this.getSetting(tenantId);
     if (!setting?.enabled) return null;
+    // پی‌اکسا فقط ۵۰ هزار تا ۵۰ میلیون تومان می‌پذیرد؛ بیرون از بازه سفارش بدون
+    // پرداخت آنلاین (هماهنگی با فروشنده) ثبت می‌شود، نه با خطا (فرانت هم گزینه را پنهان می‌کند)
+    if (setting.gateway === 'PAYEXA' && !setting.testMode && !payexaAmountOk(Number(order.totalAmount))) {
+      return null;
+    }
 
     const gateway = this.gatewayFor(setting);
     // زرین‌پال و زیبال هر دو دامنه‌ی callbackUrl را با دامنه‌ی ثبت‌شده‌ی درگاه
