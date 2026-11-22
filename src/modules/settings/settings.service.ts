@@ -102,6 +102,11 @@ export class SettingsService {
       settings[key] = raw ? raw.toLowerCase() : null;
     }
 
+    if (settings.returnPolicyText !== undefined) {
+      const t = String(settings.returnPolicyText ?? '').replace(/\s+/g, ' ').trim();
+      settings.returnPolicyText = t || null;
+    }
+
     // برند فوتر: نرمال‌سازی + فقط پلن‌های دارای FOOTER_BRAND (پاک‌کردن همیشه مجاز است)
     if (
       settings.footerBrandText !== undefined ||
