@@ -645,6 +645,17 @@ export class StorefrontController {
     return this.storefront.paymentStatus(tenantId, id);
   }
 
+  /**
+   * اعلان سرور‌به‌سرور پی‌اکسا (POST با payment_id) به callback_url همان
+   * /payment/verify که روی دامنه‌ی فروشگاه است و پروکسی فرانت به اینجا می‌رساند.
+   * همیشه ۲۰۰ برمی‌گرداند (نتیجه‌ی واقعی را verify با کلید API تعیین می‌کند).
+   */
+  @Post('payment/verify')
+  @HttpCode(200)
+  async paymentNotify(@Body() body: Record<string, any>) {
+    return this.payments.handlePayexaNotification(body);
+  }
+
   /** بازگشت از درگاه: تأیید پرداخت و هدایت مشتری به صفحه‌ی نتیجه */
   @Get('payment/verify')
   async paymentVerify(

@@ -2,11 +2,13 @@ import { BadRequestException } from '@nestjs/common';
 import { PaymentGateway } from './payment-gateway.interface';
 import { ZarinpalGateway } from './zarinpal.gateway';
 import { ZibalGateway } from './zibal.gateway';
+import { PayexaGateway, PAYEXA_SANDBOX_KEY } from './payexa.gateway';
 
 /** درگاه‌های آنلاین پشتیبانی‌شده (مقدار ستون gateway در PaymentSetting / PlatformPaymentSetting) */
 export const PAYMENT_GATEWAYS = [
   { value: 'ZARINPAL', label: 'زرین‌پال' },
   { value: 'ZIBAL', label: 'زیبال' },
+  { value: 'PAYEXA', label: 'پی‌اکسا' },
 ] as const;
 
 export type PaymentGatewayName = (typeof PAYMENT_GATEWAYS)[number]['value'];
@@ -31,6 +33,8 @@ export function createGateway(name: string, merchantId: string): PaymentGateway 
       return new ZarinpalGateway(merchantId);
     case 'ZIBAL':
       return new ZibalGateway(merchantId);
+    case 'PAYEXA':
+      return new PayexaGateway(merchantId);
     default:
       throw new BadRequestException('درگاه پشتیبانی نمی‌شود');
   }
@@ -64,7 +68,9 @@ export function normalizePaymentInput(
 
 /** مرچنت تستیِ زیبال است؟ (برای هشدار به ادمین که روی production روشن نماند) */
 export function isSandboxMerchant(gateway: string, merchantId: string | null | undefined) {
-  return gateway === 'ZIBAL' && (merchantId ?? '').trim().toLowerCase() === ZIBAL_SANDBOX_MERCHANT;
+  const m = (merchantId ?? '').trim();
+  if (gateway === 'PAYEXA') return m === PAYEXA_SANDBOX_KEY;
+  return gateway === 'ZIBAL' && m.toLowerCase() === ZIBAL_SANDBOX_MERCHANT;
 }
 
 /**
@@ -81,7 +87,8 @@ export async function testGatewayConnection(
   try {
     await createGateway(name, m).request({
       orderId: 'connection-test',
-      amount: 10_000, // تومان
+      // پی‌اکسا حداقل ۵۰ هزار تومان می‌پذیرد؛ برای بقیه مبلغ تست کوچک می‌ماند
+      amount: name === 'PAYEXA' ? 50_000 : 10_000, // تومان
       description: 'تست اتصال درگاه',
       callbackUrl,
     });
@@ -95,10 +102,17 @@ export async function testGatewayConnection(
  * پارامترهای بازگشت از درگاه را به شکل یکسان درمی‌آورد.
  *  - زرین‌پال: ?Authority=..&Status=OK|NOK
  *  - زیبال:    ?trackId=..&success=1|0&status=..&orderId=..
+ *  - پی‌اکسا:  ?payment_id=..&order_id=..&status=paid|expired|canceled
  * status خروجی فقط «کاربر برگشت و درگاه ادعای موفقیت کرد» است؛ تأیید واقعی همیشه verify سمت سرور.
  */
 export function parseGatewayCallback(q: Record<string, any> | undefined) {
   const query = q ?? {};
+  if (query.payment_id !== undefined) {
+    return {
+      authority: String(query.payment_id),
+      status: String(query.status) === 'paid' ? 'OK' : 'NOK',
+    };
+  }
   if (query.trackId !== undefined) {
     return {
       authority: String(query.trackId),

@@ -35,7 +35,7 @@ class SetStatusDto {
 }
 
 class UpdatePlatformPaymentDto {
-  /** ZARINPAL | ZIBAL */
+  /** ZARINPAL | ZIBAL | PAYEXA */
   @IsOptional() @IsString() gateway?: string;
   @IsOptional() @IsString() @MaxLength(100) merchantId?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;

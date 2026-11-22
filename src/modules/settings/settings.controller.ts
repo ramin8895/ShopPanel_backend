@@ -126,7 +126,7 @@ class TestPaymentDto {
 }
 
 class UpdatePaymentDto {
-  /** ZARINPAL | ZIBAL */
+  /** ZARINPAL | ZIBAL | PAYEXA */
   @IsOptional() @IsString() gateway?: string;
   @IsOptional() @IsString() @Length(0, 100) merchantId?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;

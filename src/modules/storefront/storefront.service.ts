@@ -35,6 +35,7 @@ import { DigitalService } from '../digital/digital.service';
 import { DIGITAL_STOCK } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { isCustomProduct, isPriceOnRequest } from '../../common/utils/catalog-settings';
+import { PAYEXA_MIN_TOMAN, PAYEXA_MAX_TOMAN } from '../payments/gateways/payexa.gateway';
 
 /**
  * خطای «موجودی کافی نیست» با شناسه‌ی قلم، تا سبد/تسویه دقیقاً همان قلم را
@@ -548,6 +549,9 @@ export class StorefrontService {
       payment: {
         zarinpal: !!onlineGateway,
         gateway: onlineGateway,
+        // پی‌اکسا: فقط برای مبلغ نهایی در این بازه (تومان) نمایش داده شود
+        onlineMinAmount: onlineGateway === 'PAYEXA' ? PAYEXA_MIN_TOMAN : null,
+        onlineMaxAmount: onlineGateway === 'PAYEXA' ? PAYEXA_MAX_TOMAN : null,
         torobpay,
         torobpayMinAmount: 20_000,
         // دیجی‌پی: نیاز به eligible ندارد؛ صفحه‌ی خودش گزینه‌ها را نشان می‌دهد

@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentGateway } from './gateways/payment-gateway.interface';
 import { createGateway, DEFAULT_GATEWAY } from './gateways/gateway.factory';
 import { MockGateway } from './gateways/mock.gateway';
+import { payexaAmountOk } from './gateways/payexa.gateway';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { resolveStoreBaseUrl } from '../../common/utils/store-url';
@@ -87,6 +88,11 @@ export class PaymentsService {
 
     const setting = await this.getSetting(tenantId);
     if (!setting?.enabled) return null;
+    // پی‌اکسا فقط ۵۰ هزار تا ۵۰ میلیون تومان می‌پذیرد؛ بیرون از بازه سفارش بدون
+    // پرداخت آنلاین (هماهنگی با فروشنده) ثبت می‌شود، نه با خطا (فرانت هم گزینه را پنهان می‌کند)
+    if (setting.gateway === 'PAYEXA' && !setting.testMode && !payexaAmountOk(Number(order.totalAmount))) {
+      return null;
+    }
 
     const gateway = this.gatewayFor(setting);
     // زرین‌پال و زیبال هر دو دامنه‌ی callbackUrl را با دامنه‌ی ثبت‌شده‌ی درگاه
@@ -240,6 +246,35 @@ export class PaymentsService {
     void this.notifications.orderConfirmed(updated.id, { paid: true });
 
     return { ok: true, order: updated };
+  }
+
+  /**
+   * اعلان سرور‌به‌سرور پی‌اکسا (POST با payment_id در بدنه). مرورگر مشتری ممکن است
+   * بسته شده باشد یا پرداخت بعد از مهلت (با تأیید رسید توسط فروشنده) paid شود؛
+   * این مسیر همان verifyOrder را اجرا می‌کند (idempotent). نتیجه‌ی اعلان قابل جعل
+   * است و فقط «شناسه‌ی پرداخت» را می‌رساند؛ تعیین‌کننده verify سمت سرور با کلید API است.
+   * همیشه بدون خطا برمی‌گردد تا پی‌اکسا اعلان را بی‌دلیل تا ۶ بار تکرار نکند.
+   */
+  async handlePayexaNotification(body: { payment_id?: unknown; event?: unknown; status?: unknown } | undefined) {
+    const paymentId = typeof body?.payment_id === 'string' ? body.payment_id : '';
+    if (!paymentId) return { ok: false };
+    // payment.expired: چیزی برای تأیید نیست (سفارش را cron رهاشده‌ها می‌بندد)
+    if (body?.event === 'payment.expired' || (body?.status && body.status !== 'paid')) {
+      return { ok: true };
+    }
+    const order = await this.prisma.order.findFirst({
+      where: { paymentGateway: 'PAYEXA', paymentAuthority: paymentId },
+      select: { id: true, paymentStatus: true },
+    });
+    if (!order) return { ok: false };
+    if (order.paymentStatus === 'SUCCESS') return { ok: true };
+    try {
+      const r = await this.verifyOrder(order.id, paymentId, 'OK');
+      return { ok: r.ok };
+    } catch (e) {
+      this.logger.warn(`اعلان پی‌اکسا برای سفارش ${order.id} پردازش نشد: ${(e as Error).message}`);
+      return { ok: false };
+    }
   }
 
   /** آدرس پایه‌ی فروشگاه: دامنه‌ی اختصاصیِ تأییدشده، وگرنه زیردامنه‌ی پلتفرم */
