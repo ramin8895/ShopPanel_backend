@@ -145,7 +145,7 @@ model Tenant {
   settings          StoreSettings?
   integrations      Integration[]
   visits            StorefrontVisit[]
-  paymentSetting    PaymentSetting?
+  paymentSettings   PaymentSetting[]
   cardPaymentSetting CardPaymentSetting?
   paymentProviders  PaymentProvider[]
   reviews           Review[]
@@ -694,6 +694,7 @@ model StoreSettings {
   instagram              String?
   telegram               String?
   whatsapp               String?
+  email                  String? // ایمیل تماس فروشگاه (نمایش در فوتر کنار تلفن)
   metaTitle              String?
   metaDescription        String?
   announcement           String? // متن نوار اعلان بالای فروشگاه (خالی = مخفی)
@@ -812,13 +813,18 @@ model Page {
 // تنظیمات درگاه پرداخت هر فروشگاه (قابل‌گسترش به چند درگاه)
 model PaymentSetting {
   id         String   @id @default(uuid())
-  tenantId   String   @unique
+  tenantId   String
   tenant     Tenant   @relation(fields: [tenantId], references: [id])
-  gateway    String   @default("ZARINPAL") // ZARINPAL | ... (قابل‌افزایش)
+  gateway    String   @default("ZARINPAL") // ZARINPAL | ZIBAL | PAYEXA (قابل‌افزایش)
   merchantId String? // مرچنت‌کد درگاه
-  enabled    Boolean  @default(false) // پرداخت آنلاین فعال است؟
+  enabled    Boolean  @default(false) // این درگاه برای مشتری نمایش داده شود؟
   testMode   Boolean  @default(true) // حالت تست (بدون پول واقعی)
+  sortOrder  Int      @default(0) // ترتیب نمایش در صفحه‌ی پرداخت
+  isDefault  Boolean  @default(false) // درگاه پیش‌فرض (از قبل انتخاب‌شده در تسویه)
   updatedAt  DateTime @updatedAt
+
+  // هر فروشگاه برای هر درگاه فقط یک ردیف دارد؛ چند درگاه هم‌زمان مجاز است
+  @@unique([tenantId, gateway])
 }
 
 // کارت‌به‌کارت: فروشنده شماره کارت می‌گذارد، مشتری واریز می‌کند و ۴ رقم آخر کارتش را وارد می‌کند،

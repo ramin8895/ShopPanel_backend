@@ -43,6 +43,8 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() instagram?: string;
   @IsOptional() @IsString() telegram?: string;
   @IsOptional() @IsString() whatsapp?: string;
+  // ایمیل تماس فروشگاه (نمایش در فوتر)؛ اعتبارسنجی و پاک‌سازی در سرویس، خالی = پاک‌کردن
+  @IsOptional() @IsString() @MaxLength(120) email?: string;
   @IsOptional() @IsString() metaTitle?: string;
   @IsOptional() @IsString() metaDescription?: string;
   @IsOptional() @IsString() announcement?: string;
@@ -131,6 +133,9 @@ class UpdatePaymentDto {
   @IsOptional() @IsString() @Length(0, 100) merchantId?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsBoolean() testMode?: boolean;
+  /** درگاه پیش‌فرض در صفحه‌ی پرداخت (فقط یکی؛ باید فعال باشد) */
+  @IsOptional() @IsBoolean() isDefault?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(99) sortOrder?: number;
 }
 
 @Controller()

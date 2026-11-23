@@ -11,9 +11,15 @@ import {
   PAYMENT_GATEWAYS,
   isPaymentGateway,
   isSandboxMerchant,
-  normalizePaymentInput,
   testGatewayConnection,
 } from '../payments/gateways/gateway.factory';
+import {
+  legacyPaymentRow,
+  listPaymentRows,
+  paymentRowView,
+  savePaymentRow,
+} from '../payments/payment-settings';
+import { normalizeStoreEmail } from '../../common/utils/store-email';
 import { PlanAccessService } from '../plans/plan-access.service';
 import { ClsService } from 'nestjs-cls';
 import { SmsService } from '../sms/sms.service';
@@ -101,6 +107,9 @@ export class SettingsService {
       }
       settings[key] = raw ? raw.toLowerCase() : null;
     }
+
+    // ایمیل تماس فروشگاه: نرمال‌سازی/اعتبارسنجی؛ خالی = پاک‌کردن
+    if (settings.email !== undefined) settings.email = normalizeStoreEmail(settings.email);
 
     if (settings.returnPolicyText !== undefined) {
       const t = String(settings.returnPolicyText ?? '').replace(/\s+/g, ' ').trim();
@@ -264,61 +273,57 @@ export class SettingsService {
     return { results };
   }
 
-  /** تنظیمات درگاه پرداخت فروشگاه (upsert) */
+  /**
+   * تنظیمات درگاه‌های پرداخت آنلاین فروشگاه. فروشگاه می‌تواند چند درگاه هم‌زمان فعال داشته باشد؛
+   *  - `methods`: همه‌ی ردیف‌ها (هر درگاه یک ردیف، با sandbox/isDefault/sortOrder)
+   *  - فیلدهای بالایی (gateway/merchantId/enabled/testMode): درگاه اصلی، برای فرم‌های قبلی
+   */
   async getPayment() {
     const tenantId = this.cls.get<string>('tenantId');
-    const existing = await this.prisma.paymentSetting.findUnique({
-      where: { tenantId },
-    });
-    const setting = existing ?? {
-      tenantId,
+    const rows = await listPaymentRows(this.prisma, tenantId);
+    const main = legacyPaymentRow(rows) ?? {
       gateway: DEFAULT_GATEWAY as string,
       merchantId: null as string | null,
       enabled: false,
       testMode: true,
+      sortOrder: 0,
+      isDefault: false,
     };
     return {
-      ...setting,
+      tenantId,
+      ...paymentRowView(main),
+      methods: rows.map(paymentRowView),
       // درگاه‌های قابل انتخاب برای فرم تنظیمات
       gateways: PAYMENT_GATEWAYS,
-      sandbox: !setting.testMode && isSandboxMerchant(setting.gateway, setting.merchantId),
     };
   }
 
+  /** ذخیره‌ی تنظیمات «یک» درگاه (upsert بر اساس gateway؛ بدون gateway = درگاه اصلی) */
   async updatePayment(data: {
     gateway?: string;
     merchantId?: string;
     enabled?: boolean;
     testMode?: boolean;
+    isDefault?: boolean;
+    sortOrder?: number;
   }) {
     const tenantId = this.cls.get<string>('tenantId');
-    const current = await this.prisma.paymentSetting.findUnique({
-      where: { tenantId },
-    });
-    const next = normalizePaymentInput(data, {
-      gateway: current?.gateway ?? DEFAULT_GATEWAY,
-      merchantId: current?.merchantId ?? null,
-      enabled: current?.enabled ?? false,
-      testMode: current?.testMode ?? true,
-    });
-    const saved = await this.prisma.paymentSetting.upsert({
-      where: { tenantId },
-      create: { tenantId, ...next },
-      update: next,
-    });
+    const rows = await savePaymentRow(this.prisma, tenantId, data);
+    const saved = rows.find((r) => r.gateway === (data.gateway ?? legacyPaymentRow(rows)?.gateway)) ?? rows[0];
     return {
-      ...saved,
+      ...paymentRowView(saved),
+      methods: rows.map(paymentRowView),
       gateways: PAYMENT_GATEWAYS,
-      sandbox: !saved.testMode && isSandboxMerchant(saved.gateway, saved.merchantId),
     };
   }
 
   /** تست اتصال درگاه فروشگاه — فقط یک درخواست پرداخت ثبت و رها می‌شود، پولی گرفته نمی‌شود */
   async testPayment(data: { gateway?: string; merchantId?: string }) {
     const tenantId = this.cls.get<string>('tenantId');
-    const s = await this.prisma.paymentSetting.findUnique({ where: { tenantId } });
-    const gateway = data.gateway ?? s?.gateway ?? DEFAULT_GATEWAY;
+    const rows = await listPaymentRows(this.prisma, tenantId);
+    const gateway = data.gateway ?? legacyPaymentRow(rows)?.gateway ?? DEFAULT_GATEWAY;
     if (!isPaymentGateway(gateway)) throw new BadRequestException('درگاه نامعتبر است');
+    const s = rows.find((r) => r.gateway === gateway);
     const merchantId = data.merchantId?.trim() || s?.merchantId;
     // callback باید دقیقاً مثل پرداخت واقعی (PaymentsService.createForOrder) ساخته شود؛
     // زرین‌پال دامنه‌ی callback را با دامنه‌ی ثبت‌شده‌ی ترمینال تطبیق می‌دهد، پس برای

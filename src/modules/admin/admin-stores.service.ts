@@ -20,6 +20,13 @@ import { normalizeThemeSettings } from '../../common/utils/theme-settings';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { DEFAULT_GATEWAY, normalizePaymentInput } from '../payments/gateways/gateway.factory';
 import {
+  legacyPaymentRow,
+  paymentRowView,
+  savePaymentRow,
+  sortPaymentRows,
+} from '../payments/payment-settings';
+import { normalizeStoreEmail } from '../../common/utils/store-email';
+import {
   BulkStatusDto,
   BulkTrialDto,
   CreateStoreDto,
@@ -209,6 +216,7 @@ export class AdminStoresService {
     if (dto.orderSmsPhones !== undefined) {
       data.orderSmsPhones = this.cleanSmsPhones(dto.orderSmsPhones);
     }
+    if (dto.email !== undefined) data.email = normalizeStoreEmail(dto.email);
     return data;
   }
 
@@ -375,6 +383,8 @@ export class AdminStoresService {
               enabled: false,
               testMode: true,
             }),
+            sortOrder: 0,
+            isDefault: true,
           },
         });
       }
@@ -489,7 +499,7 @@ export class AdminStoresService {
         createdAt: true,
         owner: { select: { id: true, email: true, fullName: true, phone: true } },
         settings: true,
-        paymentSetting: true,
+        paymentSettings: true,
         shippingMethods: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
         subscription: {
           select: {
@@ -513,7 +523,8 @@ export class AdminStoresService {
     const s = tenant.settings;
     const sub = tenant.subscription;
     const subActive = !!sub && sub.status === 'ACTIVE' && sub.expiresAt > new Date();
-    const pay = tenant.paymentSetting;
+    // چند درگاه ممکن است باشد؛ «درگاه» در چک‌لیست = حداقل یکی فعال
+    const pay = legacyPaymentRow(tenant.paymentSettings);
 
     const readiness: ReadinessItem[] = [
       { key: 'status', label: 'فروشگاه فعال است', done: tenant.status === 'ACTIVE' },
@@ -558,12 +569,14 @@ export class AdminStoresService {
       },
       owner: tenant.owner,
       settings: s ?? null,
+      // payment: درگاه اصلی (سازگاری با فرم‌های تک‌درگاهی)؛ payments: همه‌ی درگاه‌ها
       payment: pay ?? {
         gateway: DEFAULT_GATEWAY as string,
         merchantId: null,
         enabled: false,
         testMode: true,
       },
+      payments: sortPaymentRows(tenant.paymentSettings).map(paymentRowView),
       shipping: tenant.shippingMethods.map((m) => ({
         ...m,
         cost: Number(m.cost),
@@ -671,26 +684,19 @@ export class AdminStoresService {
     return saved;
   }
 
+  /** ذخیره‌ی تنظیمات «یک» درگاه (upsert بر اساس gateway؛ بدون gateway = درگاه اصلی) */
   async updatePayment(id: string, dto: PaymentInputDto, actor: AuthUser) {
     await this.getTenantOr404(id);
-    const current = await this.prisma.paymentSetting.findUnique({ where: { tenantId: id } });
-    const next = normalizePaymentInput(dto, {
-      gateway: current?.gateway ?? DEFAULT_GATEWAY,
-      merchantId: current?.merchantId ?? null,
-      enabled: current?.enabled ?? false,
-      testMode: current?.testMode ?? true,
-    });
-    const saved = await this.prisma.paymentSetting.upsert({
-      where: { tenantId: id },
-      create: { tenantId: id, ...next },
-      update: next,
-    });
+    const rows = await savePaymentRow(this.prisma, id, dto);
+    const saved = rows.find((r) => r.gateway === (dto.gateway ?? legacyPaymentRow(rows)?.gateway)) ?? rows[0];
     await this.log(actor, 'store.payment.update', id, {
-      enabled: saved.enabled,
-      testMode: saved.testMode,
-      hasMerchant: !!saved.merchantId,
+      gateway: saved?.gateway,
+      enabled: saved?.enabled,
+      testMode: saved?.testMode,
+      isDefault: saved?.isDefault,
+      hasMerchant: !!saved?.merchantId,
     });
-    return saved;
+    return { ...saved, payments: rows.map(paymentRowView) };
   }
 
   // ───────────── روش‌های ارسال ─────────────
