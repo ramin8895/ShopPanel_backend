@@ -4,7 +4,7 @@
  * ساختار ذخیره‌شده (JSON):
  *   { header: MenuItem[], footer: { columns: FooterColumn[] }, options: {...} }
  *
- * هر آیتم می‌تواند به دسته/صفحه/محصول/لینک آزاد اشاره کند و تا ۳ سطح زیرمنو
+ * هر آیتم می‌تواند به دسته/صفحه/محصول/لینک آزاد اشاره کند و تا ۳ سطح زیرمنو (پنل دوبخشی: اصلی ← ستون ← لینک)
  * داشته باشد. ورودی کاربر هیچ‌وقت مستقیم ذخیره نمی‌شود: همه‌چیز اینجا
  * پاک‌سازی (نوع، طول، لینک امن، عمق و تعداد) می‌شود.
  */
@@ -36,7 +36,15 @@ export const MENU_ICONS = [
   'crown', 'baby', 'shirt', 'watch', 'gem', 'laptop', 'smartphone', 'book-open', 'coffee', 'leaf',
 ] as const;
 
-export const MENU_LIMITS = { maxDepth: 3, maxItems: 100, maxColumns: 4, maxFooterItems: 12, label: 40 } as const;
+/**
+ * شکل بازشدن زیرمنوی یک آیتم:
+ *  auto = طبق گزینه‌ی کلی «mega» | dropdown = لیست ساده | mega = ستون‌های عنوان‌دار
+ *  panel = پنل دوبخشی (فهرست عمودی اصلی‌ها + ستون‌های زیردسته در کنارش)
+ */
+export const MENU_DISPLAYS = ['auto', 'dropdown', 'mega', 'panel'] as const;
+export type MenuDisplay = (typeof MENU_DISPLAYS)[number];
+
+export const MENU_LIMITS = { maxDepth: 4, maxItems: 100, maxColumns: 4, maxFooterItems: 12, label: 40 } as const;
 
 export interface MenuItem {
   id: string;
@@ -50,6 +58,7 @@ export interface MenuItem {
   newTab: boolean;
   highlight: boolean;
   hidden: boolean;
+  display: MenuDisplay;
   children: MenuItem[];
 }
 
@@ -133,6 +142,7 @@ function normalizeItem(raw: unknown, depth: number, budget: Budget): MenuItem | 
     newTab: !!o.newTab,
     highlight: !!o.highlight,
     hidden: !!o.hidden,
+    display: pick(o.display, MENU_DISPLAYS, 'auto'),
     children,
   };
 }
@@ -206,6 +216,7 @@ export interface PublicMenuItem {
   badgeTone: MenuBadgeTone;
   newTab: boolean;
   highlight: boolean;
+  display: MenuDisplay;
   /** برای type=categories: زیرمنوی خودکار از دسته‌ها */
   children: PublicMenuItem[];
 }
@@ -249,35 +260,30 @@ export function resolveMenu(s: MenuSettings, lk: MenuLookup): PublicMenu {
         badgeTone: i.badgeTone,
         newTab: i.newTab,
         highlight: i.highlight,
+        display: i.display,
       };
       const kids = resolveItems(i.children, autoDepth);
 
       if (i.type === 'categories') {
         // همه‌ی دسته‌ها به‌صورت درخت دوسطحی، زیر یک آیتم (برچسب پیش‌فرض: «دسته‌بندی‌ها»)
         const roots = lk.allCategories.filter((c) => !c.parentId);
-        const auto: PublicMenuItem[] = roots.map((r) => ({
-          id: `auto-${r.id}`,
-          label: r.name,
-          href: `/category/${r.slug}`,
+        const node = (c: { id: string; name: string; slug: string }, depth: number): PublicMenuItem => ({
+          id: `auto-${c.id}`,
+          label: c.name,
+          href: `/category/${c.slug}`,
           icon: null,
           badge: null,
           badgeTone: 'brand',
           newTab: false,
           highlight: false,
-          children: lk.allCategories
-            .filter((c) => c.parentId === r.id)
-            .map((c) => ({
-              id: `auto-${c.id}`,
-              label: c.name,
-              href: `/category/${c.slug}`,
-              icon: null,
-              badge: null,
-              badgeTone: 'brand' as const,
-              newTab: false,
-              highlight: false,
-              children: [],
-            })),
-        }));
+          display: 'auto',
+          // تا سه سطح زیر آیتم (اصلی ← زیردسته ← زیردسته‌ی آن)؛ پنل دوبخشی به هر سه نیاز دارد
+          children:
+            depth < 3
+              ? lk.allCategories.filter((x) => x.parentId === c.id).map((x) => node(x, depth + 1))
+              : [],
+        });
+        const auto: PublicMenuItem[] = roots.map((r) => node(r, 1));
         if (auto.length === 0 && kids.length === 0) continue;
         out.push({ ...base, label: i.label || 'دسته‌بندی‌ها', href: '/categories', children: [...kids, ...auto] });
         continue;
