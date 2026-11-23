@@ -23,6 +23,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsObject,
   IsOptional,
@@ -54,6 +55,8 @@ class UpdateSettingsDto {
   // رنگ نوار اعلان: #RRGGBB (در سرویس سخت‌گیرانه اعتبارسنجی می‌شود)؛ خالی = پیش‌فرض
   @IsOptional() @IsString() @MaxLength(7) announcementBgColor?: string;
   @IsOptional() @IsString() @MaxLength(7) announcementTextColor?: string;
+  // جای نوار ویژگی‌های صفحه‌ی اصلی: بالا (زیر اسلایدر)، پایین صفحه، یا مخفی
+  @IsOptional() @IsIn(['top', 'bottom', 'hidden']) featuresBarPosition?: 'top' | 'bottom' | 'hidden';
   @IsOptional() @IsString() googleSiteVerification?: string;
   @IsOptional() @IsString() enamadCode?: string;
   @IsOptional() @IsString() zarinpalCode?: string;

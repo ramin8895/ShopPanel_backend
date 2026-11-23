@@ -703,6 +703,8 @@ model StoreSettings {
   returnPolicyText       String?
   announcementImageUrl   String? // تصویر/گیف نوار اعلان (مسیر /uploads/... یا https) — برای همه‌ی پلن‌ها
   announcementBgColor    String? // رنگ پس‌زمینه‌ی نوار اعلان (#RRGGBB) — خالی = رنگ پیش‌فرض قالب
+  /// جای نوار «ویژگی‌ها» (ارسال سریع، ضمانت اصالت…) در صفحه‌ی اصلی: top | bottom | hidden
+  featuresBarPosition    String   @default("top")
   announcementTextColor  String? // رنگ متن نوار اعلان (#RRGGBB) — خالی = خودکار (خوانا روی پس‌زمینه) یا پیش‌فرض قالب
   googleSiteVerification String? // توکن تأیید Google Search Console (متا‌تگ)
   enamadCode             String? // کد/اسنیپت نماد اعتماد الکترونیکی (اینماد) — خالی=مخفی
