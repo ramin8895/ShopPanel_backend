@@ -2,9 +2,15 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentGateway } from './gateways/payment-gateway.interface';
-import { createGateway, DEFAULT_GATEWAY } from './gateways/gateway.factory';
+import { createGateway, gatewayLabel, isPaymentGateway } from './gateways/gateway.factory';
+import {
+  enabledPaymentRows,
+  listPaymentRows,
+  primaryPaymentRow,
+  type PaymentRow,
+} from './payment-settings';
 import { MockGateway } from './gateways/mock.gateway';
-import { payexaAmountOk } from './gateways/payexa.gateway';
+import { payexaAmountOk, PAYEXA_MIN_TOMAN, PAYEXA_MAX_TOMAN } from './gateways/payexa.gateway';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { resolveStoreBaseUrl } from '../../common/utils/store-url';
@@ -33,8 +39,16 @@ export class PaymentsService {
     return this.config.get<string>('PUBLIC_BASE_URL') || 'http://localhost:4000';
   }
 
-  getSetting(tenantId: string) {
-    return this.prisma.paymentSetting.findUnique({ where: { tenantId } });
+  /** همه‌ی درگاه‌های آنلاین فروشگاه (فعال و غیرفعال) */
+  getSettings(tenantId: string) {
+    return listPaymentRows(this.prisma, tenantId);
+  }
+
+  /** تنظیمات یک درگاه مشخص (برای verify: درگاهی که سفارش با آن ساخته شده) */
+  getSetting(tenantId: string, gateway: string) {
+    return this.prisma.paymentSetting.findUnique({
+      where: { tenantId_gateway: { tenantId, gateway } },
+    });
   }
 
   private gatewayFor(setting: {
@@ -49,16 +63,42 @@ export class PaymentsService {
     return createGateway(setting.gateway, setting.merchantId);
   }
 
-  /** پرداخت آنلاین (زرین‌پال/زیبال یا درگاه تست) برای این فروشگاه فعال است؟ */
+  /** حداقل یک درگاه آنلاین (زرین‌پال/زیبال/پی‌اکسا یا درگاه تست) برای این فروشگاه فعال است؟ */
   async zarinpalEnabled(tenantId: string) {
-    const setting = await this.getSetting(tenantId);
-    return !!setting?.enabled;
+    return enabledPaymentRows(await this.getSettings(tenantId)).length > 0;
   }
 
-  /** نام درگاه آنلاین فعال فروشگاه (ZARINPAL | ZIBAL) یا null اگر آنلاین خاموش است */
+  /** درگاه آنلاین پیش‌فرض فروشگاه (ZARINPAL | ZIBAL | PAYEXA) یا null اگر آنلاین خاموش است */
   async onlineGateway(tenantId: string): Promise<string | null> {
-    const setting = await this.getSetting(tenantId);
-    return setting?.enabled ? setting.gateway || DEFAULT_GATEWAY : null;
+    return primaryPaymentRow(await this.getSettings(tenantId))?.gateway ?? null;
+  }
+
+  /**
+   * درگاه‌های آنلاین فعال برای صفحه‌ی پرداخت، پیش‌فرض اول. حد مبلغ هر درگاه (تومان) هم
+   * می‌آید تا ویترین گزینه‌ی خارج از بازه را پنهان کند.
+   */
+  async onlineGateways(tenantId: string) {
+    const rows = enabledPaymentRows(await this.getSettings(tenantId));
+    return rows.map((r) => ({
+      gateway: r.gateway,
+      label: gatewayLabel(r.gateway),
+      isDefault: r === rows[0],
+      minAmount: r.gateway === 'PAYEXA' ? PAYEXA_MIN_TOMAN : null,
+      maxAmount: r.gateway === 'PAYEXA' ? PAYEXA_MAX_TOMAN : null,
+    }));
+  }
+
+  /** این درگاه آنلاین (به‌صورت مشخص) برای فروشگاه فعال است؟ */
+  async isGatewayEnabled(tenantId: string, gateway: string) {
+    const row = await this.getSetting(tenantId, gateway);
+    return !!row?.enabled;
+  }
+
+  /** مبلغ (تومان) برای این درگاه مجاز است؟ (فعلاً فقط پی‌اکسا حد دارد؛ درگاه تست حد ندارد) */
+  async gatewayAmountOk(tenantId: string, gateway: string, amount: number) {
+    if (gateway !== 'PAYEXA') return true;
+    const row = await this.getSetting(tenantId, gateway);
+    return !!row && (row.testMode || payexaAmountOk(amount));
   }
 
   /**
@@ -86,8 +126,14 @@ export class PaymentsService {
       return this.snappay.startPayment(order.id);
     }
 
-    const setting = await this.getSetting(tenantId);
-    if (!setting?.enabled) return null;
+    // درگاهِ انتخاب‌شده‌ی مشتری (اگر یکی از درگاه‌های آنلاین فعال است)، وگرنه درگاه پیش‌فرض.
+    const rows: PaymentRow[] = await this.getSettings(tenantId);
+    const chosen =
+      gatewayChoice && isPaymentGateway(gatewayChoice)
+        ? enabledPaymentRows(rows).find((r) => r.gateway === gatewayChoice)
+        : undefined;
+    const setting = chosen ?? primaryPaymentRow(rows);
+    if (!setting) return null;
     // پی‌اکسا فقط ۵۰ هزار تا ۵۰ میلیون تومان می‌پذیرد؛ بیرون از بازه سفارش بدون
     // پرداخت آنلاین (هماهنگی با فروشنده) ثبت می‌شود، نه با خطا (فرانت هم گزینه را پنهان می‌کند)
     if (setting.gateway === 'PAYEXA' && !setting.testMode && !payexaAmountOk(Number(order.totalAmount))) {
@@ -164,7 +210,16 @@ export class PaymentsService {
       return { ok: false, order: await this.markFailed(orderId) };
     }
 
-    const setting = await this.getSetting(order.tenantId);
+    // تنظیماتِ درگاهی که این سفارش با آن ساخته شد (فروشگاه ممکن است چند درگاه داشته باشد
+    // یا بین request و بازگشت، درگاه پیش‌فرض را عوض کرده باشد). سفارش درگاه تست
+    // ('TEST') نام درگاه واقعی را ندارد؛ ردیفی که تست/بدون مرچنت است برمی‌گردد.
+    const rows = await this.getSettings(order.tenantId);
+    const setting =
+      order.paymentGateway && order.paymentGateway !== 'TEST'
+        ? rows.find((r) => r.gateway === order.paymentGateway)
+        : (rows.find((r) => r.enabled && (r.testMode || !r.merchantId)) ??
+          primaryPaymentRow(rows) ??
+          rows[0]);
     if (!setting) return { ok: false, order: await this.markFailed(orderId) };
 
     // Authority از URL (قابل دستکاری) فقط باید با همانی که ذخیره کرده‌ایم یکی باشد؛
@@ -174,14 +229,7 @@ export class PaymentsService {
     if (!isMock && authority && authority !== order.paymentAuthority) {
       return { ok: false, order: await this.markFailed(orderId) };
     }
-    // درگاهی که این سفارش با آن ساخته شد (اگر فروشنده بین request و بازگشت درگاه را عوض کرده باشد)
-    const gateway = this.gatewayFor({
-      ...setting,
-      gateway:
-        order.paymentGateway && order.paymentGateway !== 'TEST'
-          ? order.paymentGateway
-          : setting.gateway,
-    });
+    const gateway = this.gatewayFor(setting);
 
     // موجودی باید قبل از verify در دست باشد. سفارش‌های جدید از لحظه‌ی ثبت
     // رزرو دارند؛ این مسیر برای سفارش قدیمی (قبل از این تغییر) یا سفارشی است

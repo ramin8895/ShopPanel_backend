@@ -97,6 +97,8 @@ export class StoreSettingsInputDto {
   @IsOptional() @IsString() @MaxLength(100) instagram?: string;
   @IsOptional() @IsString() @MaxLength(100) telegram?: string;
   @IsOptional() @IsString() @MaxLength(30) whatsapp?: string;
+  /** ایمیل تماس فروشگاه (نمایش در فوتر)؛ خالی = پاک‌کردن */
+  @IsOptional() @IsString() @MaxLength(120) email?: string;
   @IsOptional() @IsString() @MaxLength(120) metaTitle?: string;
   @IsOptional() @IsString() @MaxLength(320) metaDescription?: string;
   @IsOptional() @IsString() @MaxLength(300) announcement?: string;
@@ -142,6 +144,9 @@ export class PaymentInputDto {
   @IsOptional() @IsString() @MaxLength(100) merchantId?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsBoolean() testMode?: boolean;
+  /** درگاه پیش‌فرض در صفحه‌ی پرداخت (فقط یکی؛ باید فعال باشد) */
+  @IsOptional() @IsBoolean() isDefault?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(99) sortOrder?: number;
 }
 
 export class SubscriptionInputDto {

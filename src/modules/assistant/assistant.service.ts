@@ -191,7 +191,7 @@ export class AssistantService {
               settings: true,
               subscription: true,
               domains: true,
-              paymentSetting: true,
+              paymentSettings: true,
             },
           }),
           this.prisma.product.count({
@@ -226,7 +226,7 @@ export class AssistantService {
         `- لوگو: ${tenant.logoUrl ? 'آپلود شده' : 'ندارد'}`,
         `- عنوان سئو: ${s?.metaTitle ? 'تنظیم شده' : 'خالی'}`,
         `- درگاه پرداختِ فروشگاه: ${
-          tenant.paymentSetting?.enabled ? 'فعال' : 'غیرفعال'
+          tenant.paymentSettings.some((g) => g.enabled) ? 'فعال' : 'غیرفعال'
         }`,
         `- نماد اعتماد: ${
           s?.enamadCode || s?.zarinpalCode ? 'ثبت شده' : 'ثبت نشده'

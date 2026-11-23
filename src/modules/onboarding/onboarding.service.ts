@@ -64,7 +64,7 @@ export class OnboardingService {
           onboarding: true,
           createdAt: true,
           settings: { select: { phone: true, catalogSettings: true } },
-          paymentSetting: { select: { enabled: true, testMode: true, merchantId: true } },
+          paymentSettings: { select: { enabled: true, testMode: true, merchantId: true } },
           subscription: { select: { isTrial: true, status: true, expiresAt: true } },
         },
       }),
@@ -81,7 +81,8 @@ export class OnboardingService {
     const catalog = normalizeCatalogSettings(tenant.settings?.catalogSettings);
     // فروشگاهی که فقط فایل می‌فروشد روش ارسال لازم ندارد
     const needsShipping = catalog.physical || catalog.custom;
-    const pay = tenant.paymentSetting;
+    // چند درگاه ممکن است باشد؛ حداقل یک درگاه واقعی فعال کافی است
+    const hasRealGateway = tenant.paymentSettings.some((g) => g.enabled && !g.testMode && !!g.merchantId);
 
     const steps: OnboardingStep[] = [
       { key: 'store', done: true },
@@ -94,7 +95,7 @@ export class OnboardingService {
         target: PRODUCT_TARGET,
       },
       ...(needsShipping ? [{ key: 'shipping' as const, done: activeShipping > 0 }] : []),
-      { key: 'payment', done: !!pay?.enabled && !pay.testMode && !!pay.merchantId, optional: true },
+      { key: 'payment', done: hasRealGateway, optional: true },
       { key: 'preview', done: !!st.visitedStoreAt },
       { key: 'firstOrder', done: orders > 0 },
     ];

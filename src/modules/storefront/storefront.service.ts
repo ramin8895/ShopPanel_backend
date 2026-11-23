@@ -35,7 +35,7 @@ import { DigitalService } from '../digital/digital.service';
 import { DIGITAL_STOCK } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { isCustomProduct, isPriceOnRequest } from '../../common/utils/catalog-settings';
-import { PAYEXA_MIN_TOMAN, PAYEXA_MAX_TOMAN } from '../payments/gateways/payexa.gateway';
+import { isPaymentGateway } from '../payments/gateways/gateway.factory';
 
 /**
  * خطای «موجودی کافی نیست» با شناسه‌ی قلم، تا سبد/تسویه دقیقاً همان قلم را
@@ -209,6 +209,7 @@ export class StorefrontService {
             instagram: true,
             telegram: true,
             whatsapp: true,
+            email: true,
             metaTitle: true,
             metaDescription: true,
             announcement: true,
@@ -525,14 +526,15 @@ export class StorefrontService {
         select: { taxPercent: true },
       }),
     ]);
-    const [onlineGateway, torobpay, digipay, snappay, cardToCard, invoice] = await Promise.all([
-      this.payments.onlineGateway(tenantId),
+    const [onlineGateways, torobpay, digipay, snappay, cardToCard, invoice] = await Promise.all([
+      this.payments.onlineGateways(tenantId),
       this.torobpay.isEnabled(tenantId),
       this.digipay.isEnabled(tenantId),
       this.snappay.isEnabled(tenantId),
       this.cardToCard.isEnabled(tenantId),
       this.invoices.publicOptions(tenantId),
     ]);
+    const onlineGateway = onlineGateways[0]?.gateway ?? null;
     return {
       // costLabel/payOnDelivery: پس‌کرایه «پس‌کرایه» نوشته شود نه «رایگان»
       shippingMethods: methods.map((m) => {
@@ -548,10 +550,14 @@ export class StorefrontService {
       // gateway: نام درگاه آنلاین فعال (ZARINPAL | ZIBAL) برای برچسب دکمه
       payment: {
         zarinpal: !!onlineGateway,
+        // درگاه پیش‌فرض (سازگاری با ویترین‌های قبلی که فقط یک درگاه می‌شناسند)
         gateway: onlineGateway,
-        // پی‌اکسا: فقط برای مبلغ نهایی در این بازه (تومان) نمایش داده شود
-        onlineMinAmount: onlineGateway === 'PAYEXA' ? PAYEXA_MIN_TOMAN : null,
-        onlineMaxAmount: onlineGateway === 'PAYEXA' ? PAYEXA_MAX_TOMAN : null,
+        onlineMinAmount: onlineGateways[0]?.minAmount ?? null,
+        onlineMaxAmount: onlineGateways[0]?.maxAmount ?? null,
+        // همه‌ی درگاه‌های آنلاین فعال، پیش‌فرض اول: [{ gateway, label, isDefault, minAmount, maxAmount }]
+        // مشتری یکی را انتخاب و در POST /storefront/orders با فیلد gateway می‌فرستد.
+        // حد مبلغ (تومان، فعلاً پی‌اکسا): گزینه‌ی خارج از بازه برای مبلغ نهایی پنهان شود.
+        gateways: onlineGateways,
         torobpay,
         torobpayMinAmount: 20_000,
         // دیجی‌پی: نیاز به eligible ندارد؛ صفحه‌ی خودش گزینه‌ها را نشان می‌دهد
@@ -1619,6 +1625,11 @@ export class StorefrontService {
     if (useCardToCard && !(await this.cardToCard.isEnabled(tenantId))) {
       throw new BadRequestException('پرداخت کارت‌به‌کارت برای این فروشگاه فعال نیست');
     }
+    // درگاه آنلاین انتخاب‌شده (زرین‌پال/زیبال/پی‌اکسا): باید برای این فروشگاه فعال باشد.
+    const onlineChoice = isPaymentGateway(dto.gateway) ? dto.gateway : null;
+    if (onlineChoice && !(await this.payments.isGatewayEnabled(tenantId, onlineChoice))) {
+      throw new BadRequestException('درگاه انتخاب‌شده برای این فروشگاه فعال نیست؛ درگاه دیگری انتخاب کنید');
+    }
     const addressJson =
       dto.address || dto.province || dto.city || postalCode
         ? {
@@ -1672,6 +1683,14 @@ export class StorefrontService {
       );
     }
     const finalTotal = totalAmount - pointsUsed;
+
+    // درگاهِ آنلاینِ انتخاب‌شده: مبلغ نهایی (بعد از امتیاز) باید در بازه‌ی مجاز آن باشد
+    // (پی‌اکسا ۵۰ هزار تا ۵۰ میلیون تومان). مشتری بدون انتخاب (ویترین قدیمی) رد نمی‌شود.
+    if (onlineChoice && !(await this.payments.gatewayAmountOk(tenantId, onlineChoice, finalTotal))) {
+      throw new BadRequestException(
+        'این درگاه برای مبلغ این سفارش در دسترس نیست؛ درگاه پرداخت دیگری انتخاب کنید',
+      );
+    }
 
     // اسنپ‌پی: صلاحیت روی مبلغ نهایی (بعد از امتیاز) بررسی می‌شود
     if (useSnappPay) {
