@@ -538,8 +538,8 @@ model CustomerAddress {
   city           String   @db.VarChar(60)
   postalCode     String   @db.VarChar(10)
   address        String   @db.VarChar(500)
-  lat            Float
-  lng            Float
+  lat            Float?
+  lng            Float?
   isDefault      Boolean  @default(false)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
