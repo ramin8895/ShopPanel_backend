@@ -1,3 +1,5 @@
+import { CustomerAddressesService } from './customer-addresses.service';
+import { normalizeAddress } from './address.util';
 import { slugify } from '../../common/utils/slugify';
 import {
   Injectable,
@@ -78,6 +80,7 @@ export class StorefrontService {
     private readonly access: PlanAccessService,
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
+    private readonly customerAddresses: CustomerAddressesService,
   ) {}
 
   /**
@@ -1630,8 +1633,29 @@ export class StorefrontService {
     if (onlineChoice && !(await this.payments.isGatewayEnabled(tenantId, onlineChoice))) {
       throw new BadRequestException('درگاه انتخاب‌شده برای این فروشگاه فعال نیست؛ درگاه دیگری انتخاب کنید');
     }
-    const addressJson =
-      dto.address || dto.province || dto.city || postalCode
+    // ارسال فیزیکی: آدرس کامل، کدپستی و موقعیت روی نقشه اجباری است (سمت سرور هم، نه فقط فرم)
+    const shipAddr = requiresShipping
+      ? normalizeAddress({
+          recipientName: dto.fullName,
+          recipientPhone: dto.phone,
+          province: dto.province,
+          city: dto.city,
+          postalCode: dto.postalCode,
+          address: dto.address,
+          lat: dto.lat,
+          lng: dto.lng,
+        })
+      : null;
+    const addressJson = shipAddr
+      ? {
+          text: shipAddr.address,
+          province: shipAddr.province,
+          city: shipAddr.city,
+          postalCode: shipAddr.postalCode,
+          lat: shipAddr.lat,
+          lng: shipAddr.lng,
+        }
+      : dto.address || dto.province || dto.city || postalCode
         ? {
             text: dto.address ?? '',
             ...(dto.province ? { province: dto.province.trim() } : {}),
@@ -1818,6 +1842,11 @@ export class StorefrontService {
         }
         throw e;
       });
+
+    // ذخیره‌ی آدرس برای خرید بعدی (به حساب مشتریِ واردشده؛ خطایش سفارش را خراب نمی‌کند)
+    if (shipAddr && dto.saveAddress && authCustomerId) {
+      await this.customerAddresses.saveFromOrder(tenantId, authCustomerId, shipAddr, dto.addressTitle);
+    }
 
     // برای سفارش‌های پرداخت‌در‌محل، امتیاز همان لحظه کسب می‌شود.
     // (برای آنلاین، بعد از پرداخت موفق در verifyOrder انجام می‌شود.)
