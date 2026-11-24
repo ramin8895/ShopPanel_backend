@@ -49,6 +49,9 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() metaDescription?: string;
   @IsOptional() @IsString() announcement?: string;
   @IsOptional() @IsBoolean() returnPolicyEnabled?: boolean;
+  // آمار بازدید در ویترین: تعداد بازدید صفحه / تعداد بازدیدکننده‌ی آنلاین
+  @IsOptional() @IsBoolean() showPageViews?: boolean;
+  @IsOptional() @IsBoolean() showLiveVisitors?: boolean;
   @IsOptional() @IsString() @MaxLength(160) returnPolicyText?: string;
   @IsOptional() @IsString() @MaxLength(300) announcementImageUrl?: string;
   // رنگ نوار اعلان: #RRGGBB (در سرویس سخت‌گیرانه اعتبارسنجی می‌شود)؛ خالی = پیش‌فرض

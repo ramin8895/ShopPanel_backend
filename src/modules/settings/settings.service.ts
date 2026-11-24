@@ -26,6 +26,7 @@ import { SmsService } from '../sms/sms.service';
 import { normalizeCatalogSettings } from '../../common/utils/catalog-settings';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { resolveStoreBaseUrl } from '../../common/utils/store-url';
+import { PageStatsService } from '../analytics/page-stats.service';
 
 /** ارقام فارسی/عربی → انگلیسی و حذف فاصله/خط تیره؛ +98 و 0098 → 0 */
 export function normalizeIranMobile(raw: string): string {
@@ -55,6 +56,7 @@ export class SettingsService {
     private readonly access: PlanAccessService,
     private readonly customOrders: CustomOrdersService,
     private readonly config: ConfigService,
+    private readonly pageStats: PageStatsService,
   ) {}
 
   /**
@@ -208,6 +210,7 @@ export class SettingsService {
     ]);
 
     this.customOrders.invalidateCatalog(tenantId);
+    this.pageStats.invalidate(tenantId);
     return {
       ...saved,
       catalogSettings: normalizeCatalogSettings(saved.catalogSettings),

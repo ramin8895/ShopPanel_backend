@@ -739,6 +739,8 @@ model StoreSettings {
   taxPercent             Int      @default(0) // درصد مالیات بر ارزش افزوده روی جمع کالاها
   chatEnabled            Boolean  @default(false) // چت پشتیبانی زنده روی استورفرانت نمایش داده شود؟
   chatGreeting           String? // پیام خوشامد چت (خالی = متن پیش‌فرض)
+  showPageViews          Boolean  @default(false) // نمایش «تعداد بازدید این صفحه» به مشتری در ویترین
+  showLiveVisitors       Boolean  @default(false) // نمایش «الان چند نفر این صفحه را می‌بینند» در ویترین
   // اعلان پیامکی سفارش جدید به فروشنده — شماره‌ها را خود فروشنده تعیین می‌کند (حداکثر ۳)
   orderSmsEnabled        Boolean  @default(false)
   orderSmsPhones         String[] @default([])
