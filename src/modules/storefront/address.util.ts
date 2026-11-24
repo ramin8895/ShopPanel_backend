@@ -38,14 +38,15 @@ export interface CleanAddress {
   city: string;
   postalCode: string;
   address: string;
-  lat: number;
-  lng: number;
+  /** موقعیت روی نقشه اختیاری است؛ اگر داده شود باید معتبر و داخل ایران باشد */
+  lat: number | null;
+  lng: number | null;
 }
 
 const clean = (v?: string | null) => (v ?? '').replace(/\s+/g, ' ').trim();
 
 /**
- * اعتبارسنجی و پاک‌سازی آدرس تحویل. همه‌ی فیلدها اجباری‌اند، از جمله موقعیت روی نقشه.
+ * اعتبارسنجی و پاک‌سازی آدرس تحویل. همه‌ی فیلدهای متنی اجباری‌اند؛ موقعیت روی نقشه اختیاری است.
  * هم برای ثبت سفارش و هم برای ذخیره‌ی آدرس مشتری استفاده می‌شود.
  */
 export function normalizeAddress(raw: RawAddress): CleanAddress {
@@ -73,13 +74,20 @@ export function normalizeAddress(raw: RawAddress): CleanAddress {
   }
   if (address.length > 500) throw new BadRequestException('آدرس بیش از حد طولانی است');
 
-  const lat = Number(raw.lat);
-  const lng = Number(raw.lng);
-  if (raw.lat == null || raw.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-    throw new BadRequestException('موقعیت آدرس را روی نقشه مشخص کنید');
-  }
-  if (!isInIran(lat, lng)) {
-    throw new BadRequestException('موقعیت انتخاب‌شده روی نقشه داخل ایران نیست');
+  // موقعیت نقشه اختیاری: هیچ‌کدام = بدون موقعیت؛ یکی‌ـ‌تنها یا نامعتبر = خطا
+  let lat: number | null = null;
+  let lng: number | null = null;
+  if (raw.lat != null || raw.lng != null) {
+    const la = Number(raw.lat);
+    const ln = Number(raw.lng);
+    if (raw.lat == null || raw.lng == null || !Number.isFinite(la) || !Number.isFinite(ln)) {
+      throw new BadRequestException('موقعیت نقشه معتبر نیست');
+    }
+    if (!isInIran(la, ln)) {
+      throw new BadRequestException('موقعیت انتخاب‌شده روی نقشه داخل ایران نیست');
+    }
+    lat = Math.round(la * 1e6) / 1e6;
+    lng = Math.round(ln * 1e6) / 1e6;
   }
 
   return {
@@ -89,7 +97,7 @@ export function normalizeAddress(raw: RawAddress): CleanAddress {
     city,
     postalCode,
     address,
-    lat: Math.round(lat * 1e6) / 1e6,
-    lng: Math.round(lng * 1e6) / 1e6,
+    lat,
+    lng,
   };
 }

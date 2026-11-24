@@ -12,7 +12,7 @@ export class CustomerAddressDto {
   @IsString() @MaxLength(60) city: string;
   @IsString() @MaxLength(20) postalCode: string;
   @IsString() @MaxLength(600) address: string;
-  @IsNumber() lat: number;
-  @IsNumber() lng: number;
+  @IsOptional() @IsNumber() lat?: number | null;
+  @IsOptional() @IsNumber() lng?: number | null;
   @IsOptional() @IsBoolean() isDefault?: boolean;
 }

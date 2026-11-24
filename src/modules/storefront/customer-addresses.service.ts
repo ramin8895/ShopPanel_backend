@@ -140,9 +140,13 @@ export class CustomerAddressesService {
       });
       const same = existing.find(
         (e) =>
-          Math.abs(e.lat - addr.lat) < 0.00005 &&
-          Math.abs(e.lng - addr.lng) < 0.00005 &&
-          e.address.trim() === addr.address,
+          e.address.trim() === addr.address &&
+          (addr.lat == null || addr.lng == null
+            ? e.lat == null
+            : e.lat != null &&
+              e.lng != null &&
+              Math.abs(e.lat - addr.lat) < 0.00005 &&
+              Math.abs(e.lng - addr.lng) < 0.00005),
       );
       if (same) {
         await this.prisma.customerAddress.update({

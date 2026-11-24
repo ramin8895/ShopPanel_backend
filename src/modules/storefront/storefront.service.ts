@@ -1633,7 +1633,7 @@ export class StorefrontService {
     if (onlineChoice && !(await this.payments.isGatewayEnabled(tenantId, onlineChoice))) {
       throw new BadRequestException('درگاه انتخاب‌شده برای این فروشگاه فعال نیست؛ درگاه دیگری انتخاب کنید');
     }
-    // ارسال فیزیکی: آدرس کامل، کدپستی و موقعیت روی نقشه اجباری است (سمت سرور هم، نه فقط فرم)
+    // ارسال فیزیکی: آدرس کامل و کدپستی اجباری است (سمت سرور هم)؛ موقعیت روی نقشه فعلاً اختیاری
     const shipAddr = requiresShipping
       ? normalizeAddress({
           recipientName: dto.fullName,
@@ -1652,8 +1652,7 @@ export class StorefrontService {
           province: shipAddr.province,
           city: shipAddr.city,
           postalCode: shipAddr.postalCode,
-          lat: shipAddr.lat,
-          lng: shipAddr.lng,
+          ...(shipAddr.lat != null && shipAddr.lng != null ? { lat: shipAddr.lat, lng: shipAddr.lng } : {}),
         }
       : dto.address || dto.province || dto.city || postalCode
         ? {
