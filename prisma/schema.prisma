@@ -519,9 +519,32 @@ model Customer {
   loyaltyTransactions LoyaltyTransaction[]
   wishlist            Wishlist[]
   chatConversations   ChatConversation[]
+  addresses           CustomerAddress[]
 
   @@unique([tenantId, phone])
   @@index([tenantId])
+}
+
+// آدرس‌های ذخیره‌شده‌ی مشتری (برای خرید بعدی)، همراه با موقعیت روی نقشه
+model CustomerAddress {
+  id             String   @id @default(uuid())
+  tenantId       String
+  customerId     String
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  title          String?  @db.VarChar(40) // مثلاً «خانه»، «محل کار»
+  recipientName  String   @db.VarChar(80)
+  recipientPhone String   @db.VarChar(11)
+  province       String   @db.VarChar(60)
+  city           String   @db.VarChar(60)
+  postalCode     String   @db.VarChar(10)
+  address        String   @db.VarChar(500)
+  lat            Float
+  lng            Float
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([tenantId, customerId])
 }
 
 // لیست علاقه‌مندی مشتری (هر مشتری هر محصول یک‌بار)

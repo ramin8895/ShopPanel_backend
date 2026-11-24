@@ -11,6 +11,8 @@ import {
   IsIn,
   MaxLength,
   IsObject,
+  IsNumber,
+  IsBoolean,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -39,7 +41,31 @@ export class CreateStorefrontOrderDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(600)
   address?: string;
+
+  /**
+   * موقعیت تحویل روی نقشه. برای سفارشی که ارسال فیزیکی دارد اجباری است
+   * (در createOrder همراه آدرس، استان، شهر و کدپستی بررسی می‌شود).
+   */
+  @IsOptional()
+  @IsNumber()
+  lat?: number;
+
+  @IsOptional()
+  @IsNumber()
+  lng?: number;
+
+  /** ذخیره‌ی این آدرس در حساب مشتری برای خرید بعدی */
+  @IsOptional()
+  @IsBoolean()
+  saveAddress?: boolean;
+
+  /** عنوان آدرس ذخیره‌شده (مثلاً «خانه») */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  addressTitle?: string;
 
   @IsOptional()
   @IsString()

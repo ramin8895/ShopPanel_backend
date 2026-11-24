@@ -17,6 +17,8 @@ import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { StorefrontService } from './storefront.service';
 import { CustomerAuthService } from './customer-auth.service';
+import { CustomerAddressesService } from './customer-addresses.service';
+import { CustomerAddressDto } from './dto/customer-address.dto';
 import { PaymentsService } from '../payments/payments.service';
 import { parseGatewayCallback } from '../payments/gateways/gateway.factory';
 import { TorobPayService } from '../payments/torobpay/torobpay.service';
@@ -57,6 +59,7 @@ export class StorefrontController {
   constructor(
     private readonly storefront: StorefrontService,
     private readonly customerAuth: CustomerAuthService,
+    private readonly addresses: CustomerAddressesService,
     private readonly payments: PaymentsService,
     private readonly torobpay: TorobPayService,
     private readonly digipay: DigiPayService,
@@ -111,6 +114,68 @@ export class StorefrontController {
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.customerAuth.updateProfile(tenantId, auth, dto);
+  }
+
+  // ───────────── آدرس‌های ذخیره‌شده‌ی مشتری ─────────────
+
+  @Get('addresses')
+  async listAddresses(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.addresses.list(tenantId, customerId);
+  }
+
+  @Throttle({ default: { limit: 30, ttl: 600_000 } })
+  @Post('addresses')
+  async createAddress(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Body() dto: CustomerAddressDto,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.addresses.create(tenantId, customerId, dto);
+  }
+
+  @Throttle({ default: { limit: 30, ttl: 600_000 } })
+  @Patch('addresses/:id')
+  async updateAddress(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Param('id') id: string,
+    @Body() dto: CustomerAddressDto,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.addresses.update(tenantId, customerId, id, dto);
+  }
+
+  @Throttle({ default: { limit: 30, ttl: 600_000 } })
+  @Post('addresses/:id/default')
+  @HttpCode(200)
+  async defaultAddress(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Param('id') id: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.addresses.setDefault(tenantId, customerId, id);
+  }
+
+  @Throttle({ default: { limit: 30, ttl: 600_000 } })
+  @Delete('addresses/:id')
+  async deleteAddress(
+    @Headers('x-store-host') host: string,
+    @Headers('authorization') auth: string,
+    @Param('id') id: string,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    const customerId = this.customerAuth.resolveCustomerId(tenantId, auth);
+    return this.addresses.remove(tenantId, customerId, id);
   }
 
   @Get('my-orders')
