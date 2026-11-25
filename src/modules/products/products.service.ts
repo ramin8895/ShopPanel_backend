@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -33,6 +34,25 @@ export class ProductsService {
       where: { deletedAt: null },
     });
     if (count >= limit) throw PlanAccessService.limitError('products', limit);
+  }
+
+  /**
+   * قیمت اصلی خالی (۰) فقط وقتی مجاز است که هر تنوعِ فعال قیمت خودش را داشته باشد؛
+   * وگرنه تنوعِ بدون قیمت با ۰ تومان قابل خرید می‌شد. «قیمت با تماس» معاف است.
+   */
+  private assertPriced(
+    price: number | undefined,
+    priceOnRequest: boolean | undefined,
+    variants: { name: string; price?: unknown; isActive?: boolean }[] | undefined,
+  ) {
+    if (priceOnRequest || (price ?? 0) > 0) return;
+    const active = (variants ?? []).filter((v) => v.isActive !== false);
+    const bad = active.find((v) => !(Number(v.price) > 0));
+    if (bad) {
+      throw new BadRequestException(
+        `قیمت اصلی محصول خالی است؛ برای تنوع «${bad.name}» قیمت وارد کنید (یا قیمت اصلی را پر کنید).`,
+      );
+    }
   }
 
   /** نگاشت آرایه‌ی variant ورودی به ساختار nested create پریزما */
@@ -93,6 +113,7 @@ export class ProductsService {
 
   async create(dto: CreateProductDto) {
     await this.assertWithinProductLimit();
+    this.assertPriced(Number(dto.price), dto.priceOnRequest, dto.variants);
     const { images, attributes, variants, ...rest } = dto;
     const created = await this.prisma.scoped.product.create({
       data: {
@@ -131,8 +152,8 @@ export class ProductsService {
     return created;
   }
 
-  findAll(params: { search?: string; categoryId?: string; brandId?: string }) {
-    return this.prisma.scoped.product.findMany({
+  async findAll(params: { search?: string; categoryId?: string; brandId?: string }) {
+    const rows = await this.prisma.scoped.product.findMany({
       where: {
         deletedAt: null,
         ...(params.categoryId ? { categoryId: params.categoryId } : {}),
@@ -147,8 +168,21 @@ export class ProductsService {
         brand: true,
         // پنل: محصول تنوع‌دار موجودی‌اش را از تنوع‌ها می‌گیرد (ویرایش سریع ندارد)
         _count: { select: { variants: { where: { isActive: true } } } },
+        variants: { where: { isActive: true }, select: { price: true } },
       },
       orderBy: { createdAt: 'desc' },
+    });
+    // محدوده‌ی قیمت نمایشی: تنوعِ بدون قیمت خودش از قیمت محصول استفاده می‌کند؛
+    // قیمت اصلی خالی و فقط تنوع‌های قیمت‌دار → «از X» به‌جای ۰ در فهرست پنل.
+    return rows.map(({ variants, ...p }) => {
+      const prices = variants
+        .map((v) => (v.price != null ? Number(v.price) : Number(p.price)))
+        .filter((x) => x > 0);
+      return {
+        ...p,
+        priceMin: prices.length ? Math.min(...prices) : null,
+        priceMax: prices.length ? Math.max(...prices) : null,
+      };
     });
   }
 
@@ -173,6 +207,16 @@ export class ProductsService {
 
   async update(id: string, dto: UpdateProductDto) {
     const current = await this.findOne(id); // اطمینان از تعلق به همین tenant
+    // قیمت/تنوع‌های نهایی بعد از این ویرایش (آنچه نیامده از وضع فعلی می‌آید)
+    // فقط وقتی ویرایش به قیمت/تنوع دست می‌زند (ویرایش سریع موجودی نباید به‌خاطر
+    // محصولِ قدیمیِ ناقص رد شود)
+    if (dto.price !== undefined || dto.priceOnRequest !== undefined || dto.variants !== undefined) {
+      this.assertPriced(
+        dto.price !== undefined ? Number(dto.price) : Number(current.price),
+        dto.priceOnRequest ?? current.priceOnRequest,
+        dto.variants ?? current.variants,
+      );
+    }
 
     const { images, attributes, variants, ...rest } = dto;
     // محصول دارای تنوع: موجودی از جمع تنوع‌ها می‌آید؛ عدد جدای فرم نادیده

@@ -731,6 +731,8 @@ export class StorefrontService {
     // برای تشخیص محدوده‌ی رویداد فروش (در خروجی حذف می‌شوند)
     categoryId: true,
     brandId: true,
+    // قیمت تنوع‌ها برای «از ارزان‌ترین» (در decorate مصرف و از خروجی حذف می‌شود)
+    variants: { where: { isActive: true }, select: { price: true } },
     // دو تصویر: قالب بوتیک با هاور، تصویر دوم را نشان می‌دهد
     images: {
       orderBy: { sortOrder: 'asc' as const },
