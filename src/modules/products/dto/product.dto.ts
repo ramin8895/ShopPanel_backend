@@ -9,10 +9,12 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import { normalizeBarcode } from '../../../common/utils/barcode';
 
 export class ProductImageDto {
   @IsString()
@@ -65,6 +67,10 @@ export class CreateProductDto {
   slug: string;
 
   @IsOptional() @IsString() sku?: string;
+  @IsOptional()
+  @Transform(({ value }) => normalizeBarcode(value))
+  @Matches(/^\d{8,14}$/, { message: 'بارکد باید ۸ تا ۱۴ رقم باشد.' })
+  barcode?: string | null;
   @IsOptional() @IsString() shortDescription?: string;
   @IsOptional() @IsString() description?: string;
 
@@ -125,6 +131,10 @@ export class UpdateProductDto {
   @IsOptional() @IsString() title?: string;
   @IsOptional() @IsString() slug?: string;
   @IsOptional() @IsString() sku?: string;
+  @IsOptional()
+  @Transform(({ value }) => normalizeBarcode(value))
+  @Matches(/^\d{8,14}$/, { message: 'بارکد باید ۸ تا ۱۴ رقم باشد.' })
+  barcode?: string | null;
   @IsOptional() @IsString() shortDescription?: string;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsString() metaTitle?: string;

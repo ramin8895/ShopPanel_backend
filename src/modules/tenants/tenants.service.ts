@@ -27,6 +27,7 @@ export const RESERVED_SUBDOMAINS = new Set([
   'help',
   'support',
   'blog',
+  'lumiere',
 ]);
 
 @Injectable()
