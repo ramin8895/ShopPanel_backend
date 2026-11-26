@@ -1,0 +1,89 @@
+name: Deploy backend (api.nexcart.ir)
+
+# هر بار که چیزی روی main merge/push شود: چک تایپ → دیپلوی روی سرور.
+# راه‌اندازی یک‌باره (کلید SSH و secrets): deploy/CI.md در ریپوی بک‌اند.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# دو دیپلوی هم‌زمان هیچ‌وقت هم‌پوشانی نکنند؛ دومی صبر می‌کند (لغو نمی‌شود)
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Setup SSH
+        env:
+          SSH_KEY: ${{{{ secrets.SSH_KEY }}}}
+          SSH_KNOWN_HOSTS: ${{{{ secrets.SSH_KNOWN_HOSTS }}}}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Deploy on server
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" -o BatchMode=yes \
+            "$SSH_USER@$SSH_HOST" 'bash -l -s' <<'REMOTE'
+          set -Eeuo pipefail
+          # فقط یک دیپلوی در لحظه روی سرور (۴ ریپو ممکن است هم‌زمان merge شوند؛ سرور ۴ گیگ رم دارد)
+          exec 9>/tmp/nexcart-deploy.lock
+          flock -w 1800 9
+          BASE=/var/www/nexcart
+          cd "$BASE/saas-store-backend"
+          PREV=$(git rev-parse HEAD)
+          git fetch --quiet origin main
+          git reset --hard origin/main
+          NEW=$(git rev-parse HEAD)
+          echo "backend: $PREV -> $NEW"
+          echo "saas-store-backend=$PREV" > "$BASE/.last-good-saas-store-backend"
+          npm ci --no-audit --no-fund
+          # بکاپ قبل از migration: backup.sh به /root/.nexcart-backup-pass نیاز دارد، پس فقط با sudo بدون رمز کار می‌کند
+          # (راه‌اندازی در deploy/CI.md). اگر نشد دیپلوی ادامه پیدا می‌کند و بکاپ شبانه ۰۳:۰۰ آخرین نسخه‌ی قابل‌بازیابی است.
+          if sudo -n bash deploy/scripts/backup.sh pre-deploy; then
+            echo "backup: ok"
+          else
+            echo "::warning::بکاپ قبل از دیپلوی گرفته نشد (sudo بدون رمز برای backup.sh تنظیم نیست)"
+          fi
+          npx prisma migrate deploy      # اگر شکست بخورد همین‌جا متوقف می‌شود و API قدیمی بالا می‌ماند
+          npx prisma generate
+          npm run build
+          pm2 restart nexcart-api --update-env
+          pm2 save >/dev/null
+          ok=0
+          for _ in $(seq 1 15); do
+            if curl -fsS --max-time 3 http://127.0.0.1:4000/api/health >/dev/null 2>&1; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error::API بعد از ۳۰ ثانیه به /api/health پاسخ نداد. pm2 logs nexcart-api --lines 50 ؛ برگشت کد: git reset --hard $PREV (مایگریشن‌ها برنمی‌گردند؛ بکاپ)"
+            exit 1
+          fi
+          echo "deployed $NEW"
+          REMOTE
