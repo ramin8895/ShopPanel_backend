@@ -163,8 +163,19 @@ export class PricingService {
   >(tenantId: string, product: T) {
     const campaigns = await this.active(tenantId);
     const base = this.decorate(campaigns, product);
+    // قیمتِ خودِ محصول (نه «از ارزان‌ترین» که decorate در base گذاشته): تنوعِ بدون قیمت
+    // باید همین را نشان بدهد. قبلاً ویترین product.price را می‌خواند که بعد از decorate
+    // کمترین قیمتِ تنوع‌ها بود، پس تنوع خالی قیمتِ ارزان‌ترین تنوع را می‌گرفت.
+    const own = this.unit(campaigns, product);
     const variants = (product.variants ?? []).map((v) => {
-      if (v.price == null) return { ...v, compareAtPrice: null };
+      if (v.price == null) {
+        if (own.price <= 0) return { ...v, compareAtPrice: null };
+        return {
+          ...v,
+          price: String(own.price),
+          compareAtPrice: own.compareAtPrice != null ? String(own.compareAtPrice) : null,
+        };
+      }
       const u = this.unit(campaigns, product, v.price);
       return {
         ...v,
