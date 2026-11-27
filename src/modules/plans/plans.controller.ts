@@ -1,6 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { Public } from '../../common/decorators/auth.decorators';
-import { PLAN_FEATURES, PLAN_SLUGS, PLANS, planPackages } from './plans.config';
+import { PLAN_FEATURES, PLAN_SLUGS, PLANS, planPackages, saleInfo } from './plans.config';
 
 @Controller('plans')
 export class PlansController {
@@ -10,6 +10,7 @@ export class PlansController {
   catalog() {
     return {
       features: PLAN_FEATURES,
+      sale: saleInfo(),
       plans: PLAN_SLUGS.map((slug) => {
         const p = PLANS[slug];
         return {

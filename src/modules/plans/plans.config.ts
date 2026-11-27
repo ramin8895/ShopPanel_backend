@@ -157,6 +157,39 @@ export function minimumPlanFor(feature: PlanFeature): PlanDefinition {
   return PLAN_SLUGS.map((s) => PLANS[s]).find((p) => p.features.includes(feature)) ?? PLANS.pro;
 }
 
+/**
+ * حراج زمان‌دار اشتراک. داخل بازه، درصد هر مدت از قیمت ماهانه (perMonth[1])
+ * حساب می‌شود و «جای» تخفیف عادی همان مدت را می‌گیرد (روی هم جمع نمی‌شوند).
+ * بعد از endsAt قیمت‌ها خودکار عادی می‌شوند. لندینگ تاریخ و قیمت‌ها را جدا دارد
+ * (components/Sale.tsx و صفحه‌های قیمت)؛ با تغییر این‌جا آن‌جا را هم عوض کن.
+ */
+export const PLAN_SALE: {
+  name: string;
+  /** شروع (شامل) */
+  startsAt: Date;
+  /** پایان (غیرشامل) */
+  endsAt: Date;
+  /** درصد تخفیف هر مدت؛ مدتِ نیامده قیمت عادی دارد */
+  percent: Partial<Record<PlanTerm, number>>;
+} = {
+  name: 'تخفیف بلک فرایدی',
+  startsAt: new Date('2026-11-27T00:00:00+03:30'),
+  // تا آخر شب جمعه ۱۳ آذر ۱۴۰۵
+  endsAt: new Date('2026-12-05T00:00:00+03:30'),
+  percent: { 3: 30, 6: 40, 12: 50 },
+};
+
+/** حراجِ فعال در این لحظه، یا null */
+export function activeSale(now = new Date()) {
+  return now >= PLAN_SALE.startsAt && now < PLAN_SALE.endsAt ? PLAN_SALE : null;
+}
+
+/** اطلاعات حراج برای پاسخ API (بنر پنل) */
+export function saleInfo(now = new Date()) {
+  const s = activeSale(now);
+  return s ? { name: s.name, endsAt: s.endsAt.toISOString() } : null;
+}
+
 export interface PlanPackage {
   months: PlanTerm;
   /** مبلغ کل این مدت (تومان) */
@@ -168,10 +201,14 @@ export interface PlanPackage {
   discountPercent: number;
 }
 
-export function planPackages(slug: PlanSlug): PlanPackage[] {
+export function planPackages(slug: PlanSlug, now = new Date()): PlanPackage[] {
   const p = PLANS[slug];
+  const sale = activeSale(now);
   return PLAN_TERMS.map((months) => {
-    const perMonth = p.perMonth[months];
+    const off = sale?.percent[months];
+    const perMonth = off
+      ? Math.round((p.perMonth[1] * (100 - off)) / 100)
+      : p.perMonth[months];
     const price = perMonth * months;
     const originalPrice = p.perMonth[1] * months;
     const discountPercent = Math.round((1 - price / originalPrice) * 100);

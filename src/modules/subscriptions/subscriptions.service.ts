@@ -17,6 +17,7 @@ import {
   findPlanPackage,
   isPlanSlug,
   planPackages,
+  saleInfo,
 } from '../plans/plans.config';
 
 interface PurchaseTokenPayload {
@@ -122,6 +123,7 @@ export class SubscriptionsService implements OnApplicationBootstrap {
       current: current.slug,
       legacy: current.legacy,
       features: PLAN_FEATURES,
+      sale: saleInfo(),
       plans: PLAN_SLUGS.map((slug) => {
         const p = PLANS[slug];
         return {
