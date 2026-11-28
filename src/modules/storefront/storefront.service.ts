@@ -310,7 +310,8 @@ export class StorefrontService {
   /** منوی سفارشی (null = فروشنده منو نساخته → storefront منوی پیش‌فرضِ دسته‌ها را نشان می‌دهد) */
   private async publicMenu(tenantId: string, raw: unknown, hasBlog: boolean) {
     const s = normalizeMenuSettings(raw);
-    if (s.header.length === 0 && s.footer.columns.length === 0) return null;
+    // بدون آیتم هم اگر شکل منو عوض شده باشد باید options به فروشگاه برسد
+    if (s.header.length === 0 && s.footer.columns.length === 0 && s.options.style === 'auto') return null;
     const refs = collectRefs(s);
     const needAll = JSON.stringify(s).includes('"type":"categories"');
     type Cat = { id: string; name: string; slug: string; parentId: string | null };
@@ -606,8 +607,16 @@ export class StorefrontService {
       inStock?: boolean;
       onSale?: boolean;
       sort?: 'newest' | 'price_asc' | 'price_desc' | 'discount';
+      /** سقف تعداد خروجی (بلوک‌های صفحه‌ی اصلی) */
+      limit?: number;
     },
   ) {
+    const limit =
+      params.limit && Number.isInteger(params.limit) && params.limit > 0 ? Math.min(params.limit, 60) : undefined;
+    // وقتی فیلتر/مرتب‌سازی بعد از کوئری لازم نیست، همان دیتابیس محدود کند
+    const limitInDb =
+      limit != null && params.minPrice == null && params.maxPrice == null && !params.onSale &&
+      (!params.sort || params.sort === 'newest');
     // دسته‌ی والد = کالاهای خودش + همه‌ی زیردسته‌هایش
     let categoryIds: string[] | undefined;
     if (params.categorySlug) {
@@ -634,6 +643,7 @@ export class StorefrontService {
       },
       select: StorefrontService.productCardSelect,
       orderBy: { createdAt: 'desc' },
+      ...(limitInDb ? { take: limit } : {}),
     });
 
     let list = await this.cards(tenantId, rows);
@@ -653,7 +663,7 @@ export class StorefrontService {
       list.sort((a, b) => Number(b.price) - Number(a.price));
     else if (params.sort === 'discount')
       list.sort((a, b) => pct(b) - pct(a));
-    return list;
+    return limit != null ? list.slice(0, limit) : list;
   }
 
   /**
@@ -756,6 +766,8 @@ export class StorefrontService {
     const s = normalizeThemeSettings(t?.themeSettings);
     if (s.sectionProductCount) return s.sectionProductCount;
     const cols = s.gridDesktop ?? (s.layout === 'megamarket' ? 5 : 4);
+    // کاتالوگ ستون کناری دارد: پیش‌فرض ۱۰ کالا (هم‌خوان با LAYOUT_DEFAULTS فروشگاه)
+    if (s.layout === 'catalog' && !s.gridDesktop) return 10;
     return cols * 2;
   }
 

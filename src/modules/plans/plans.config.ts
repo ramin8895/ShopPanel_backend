@@ -10,7 +10,7 @@
 
 export const PLAN_FEATURES = {
   CUSTOM_DOMAIN: 'دامنه‌ی اختصاصی',
-  ALL_THEMES: 'قالب‌های بوتیک و مگامارکت',
+  ALL_THEMES: 'قالب‌های بوتیک، مگامارکت و کاتالوگ',
   THEME_CUSTOMIZE: 'شخصی‌سازی کامل ظاهر',
   CUSTOM_CSS: 'CSS دلخواه برای ظاهر فروشگاه',
   FOOTER_BRAND: 'برند دلخواه در فوتر فروشگاه',
