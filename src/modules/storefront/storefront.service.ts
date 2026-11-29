@@ -131,14 +131,17 @@ export class StorefrontService {
    * محصولات تخفیف‌دار برای «شگفت‌انگیز»/«تخفیف‌های ویژه»: هم تخفیف دستیِ
    * خودِ کالا (compareAtPrice) و هم کالاهای تحت رویداد فروش فعال.
    */
-  private async discountedProducts(tenantId: string, limit = 10) {
+  private async discountedProducts(tenantId: string, limit = 20) {
     const campaigns = await this.pricing.active(tenantId);
     const now = new Date();
     const live = campaigns.filter((c) => c.startsAt <= now && c.endsAt > now);
 
+    // رویداد «همه‌ی کالاها» نباید شرطی روی کالا بگذارد. توجه: {} داخل OR در Prisma
+    // هیچ ردیفی را تطبیق نمی‌دهد (نه همه را)، پس کل OR حذف می‌شود.
+    const allProducts = live.some((c) => c.scope === 'ALL');
     const or: any[] = [{ compareAtPrice: { not: null } }];
     for (const c of live) {
-      if (c.scope === 'ALL') or.push({});
+      if (c.scope === 'ALL') continue;
       else if (c.scope === 'CATEGORIES')
         or.push({ categoryId: { in: Array.from(c.categoryIds) } });
       else if (c.scope === 'BRANDS')
@@ -146,10 +149,15 @@ export class StorefrontService {
       else or.push({ id: { in: Array.from(c.productIds) } });
     }
     const candidates = await this.prisma.product.findMany({
-      where: { tenantId, status: 'ACTIVE', deletedAt: null, OR: or },
+      where: {
+        tenantId,
+        status: 'ACTIVE',
+        deletedAt: null,
+        ...(allProducts ? {} : { OR: or }),
+      },
       select: StorefrontService.productCardSelect,
       orderBy: { createdAt: 'desc' },
-      take: 40,
+      take: 200,
     });
     const priced = await this.cards(tenantId, candidates);
     const pct = (p: { price: string; compareAtPrice: string | null }) =>
