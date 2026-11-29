@@ -126,19 +126,25 @@ export class PricingService {
     // اصلی خالی است (۰) و فقط تنوع‌ها قیمت دارند، کارت «از ارزان‌ترین» را نشان
     // می‌دهد؛ وگرنه ۰ تومان دیده می‌شد. تنوعِ بدون هیچ قیمتی در محاسبه نمی‌آید.
     if (variants?.length) {
-      const prices = variants
-        .map((v) => (v.price != null ? this.unit(campaigns, p, v.price).price : u.price))
-        .filter((x) => x > 0);
-      if (prices.length) {
-        const min = Math.min(...prices);
-        const max = Math.max(...prices);
-        const changed = min !== u.price;
+      const units = variants
+        .map((v) => (v.price != null ? this.unit(campaigns, p, v.price) : u))
+        .filter((x) => x.price > 0);
+      if (units.length) {
+        const min = Math.min(...units.map((x) => x.price));
+        const max = Math.max(...units.map((x) => x.price));
+        // قیمت خط‌خورده و رویداد از همان واحدی می‌آید که قیمتش نمایش داده می‌شود؛
+        // وگرنه کالای تنوع‌دارِ مشمول رویداد «بدون تخفیف» دیده می‌شد و از لیست تخفیف می‌افتاد.
+        const shown =
+          min === u.price
+            ? u
+            : units
+                .filter((x) => x.price === min)
+                .sort((x, y) => (y.compareAtPrice ?? 0) - (x.compareAtPrice ?? 0))[0];
         return {
           ...(rest as unknown as T),
           price: String(min),
-          // قیمت خط‌خورده‌ی محصول برای قیمتِ جایگزین‌شده معنا ندارد
-          compareAtPrice: !changed && u.compareAtPrice != null ? String(u.compareAtPrice) : null,
-          campaign: changed ? null : badgeOf(u.campaign),
+          compareAtPrice: shown.compareAtPrice != null ? String(shown.compareAtPrice) : null,
+          campaign: badgeOf(shown.campaign),
           priceFrom: max > min,
         } as Priced<T> & { priceFrom: boolean };
       }
