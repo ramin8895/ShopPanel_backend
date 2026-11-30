@@ -351,6 +351,7 @@ export class StorefrontController {
     @Query('inStock') inStock?: string,
     @Query('onSale') onSale?: string,
     @Query('sort') sort?: 'newest' | 'price_asc' | 'price_desc' | 'discount',
+    @Query('limit') limit?: string,
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.storefront.listProducts(tenantId, {
@@ -362,6 +363,7 @@ export class StorefrontController {
       inStock: inStock === 'true',
       onSale: onSale === 'true',
       sort,
+      limit: limit ? Number(limit) : undefined,
     });
   }
 

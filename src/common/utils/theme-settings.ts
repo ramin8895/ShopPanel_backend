@@ -14,7 +14,7 @@
  * استورفرانت و پیش‌نمایش پنل همین قرارداد را می‌خوانند (CSS variables در
  * THEME-CONTRACT.md).
  */
-export const THEME_LAYOUTS = ['classic', 'boutique', 'megamarket'] as const;
+export const THEME_LAYOUTS = ['classic', 'boutique', 'megamarket', 'catalog'] as const;
 export const THEME_COLORS = ['indigo', 'emerald', 'rose', 'blue', 'amber', 'slate', 'custom'] as const;
 
 const TONES = ['auto', 'light', 'dark', 'brand'] as const;

@@ -44,6 +44,14 @@ export const MENU_ICONS = [
 export const MENU_DISPLAYS = ['auto', 'dropdown', 'mega', 'panel'] as const;
 export type MenuDisplay = (typeof MENU_DISPLAYS)[number];
 
+/**
+ * شکل منوی دسکتاپ:
+ *  auto = طبق قالب (کاتالوگ ← عمودی، بقیه ← نوار افقی)
+ *  bar = نوار افقی | vertical = دکمه‌ی «دسته‌بندی کالاها» با فهرست عمودی و زیرمنوی کناری
+ */
+export const MENU_STYLES = ['auto', 'bar', 'vertical'] as const;
+export type MenuStyle = (typeof MENU_STYLES)[number];
+
 export const MENU_LIMITS = { maxDepth: 4, maxItems: 100, maxColumns: 4, maxFooterItems: 12, label: 40 } as const;
 
 export interface MenuItem {
@@ -76,13 +84,16 @@ export interface MenuSettings {
     mega: boolean;
     /** نمایش «همه محصولات» به‌عنوان اولین آیتم هدر (فقط وقتی منو خالی نباشد) */
     showAllProducts: boolean;
+    style: MenuStyle;
+    /** متن دکمه‌ی منوی عمودی؛ خالی = «دسته‌بندی کالاها» */
+    verticalTitle: string;
   };
 }
 
 export const DEFAULT_MENU_SETTINGS: MenuSettings = {
   header: [],
   footer: { columns: [] },
-  options: { mega: false, showAllProducts: true },
+  options: { mega: false, showAllProducts: true, style: 'auto', verticalTitle: '' },
 };
 
 const NEEDS_REF: MenuItemType[] = ['category', 'page', 'product'];
@@ -187,6 +198,8 @@ export function normalizeMenuSettings(raw: unknown): MenuSettings {
     options: {
       mega: o.mega === undefined ? d.mega : !!o.mega,
       showAllProducts: o.showAllProducts === undefined ? d.showAllProducts : !!o.showAllProducts,
+      style: pick(o.style, MENU_STYLES, d.style),
+      verticalTitle: str(o.verticalTitle, MENU_LIMITS.label),
     },
   };
 }
