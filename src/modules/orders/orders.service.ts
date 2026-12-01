@@ -16,6 +16,11 @@ import {
   absoluteAssetUrl,
   resolveStoreBaseUrl,
 } from '../../common/utils/store-url';
+import {
+  normalizeTrackingCode,
+  shipmentInfo,
+  shipmentSmsLines,
+} from '../../common/utils/shipment';
 
 const STATUS_FA: Record<string, string> = {
   PENDING: 'در انتظار بررسی',
@@ -221,6 +226,7 @@ export class OrdersService {
       ...order,
       items,
       custom: customLink,
+      shipment: shipmentInfo(order),
       summary: {
         subtotal,
         discountAmount: Number(order.discountAmount),
@@ -240,11 +246,15 @@ export class OrdersService {
     };
   }
 
-  async update(id: string, dto: { status?: string; trackingCode?: string }) {
+  async update(
+    id: string,
+    dto: { status?: string; trackingCode?: string; shippingCarrier?: string },
+  ) {
     const order = await this.findRaw(id);
 
-    const data: { status?: any; trackingCode?: string } = {};
-    if (dto.trackingCode !== undefined) data.trackingCode = dto.trackingCode;
+    const data: { status?: any; trackingCode?: string | null; shippingCarrier?: string } = {};
+    if (dto.trackingCode !== undefined) data.trackingCode = normalizeTrackingCode(dto.trackingCode) || null;
+    if (dto.shippingCarrier) data.shippingCarrier = dto.shippingCarrier;
 
     // کارت‌به‌کارتِ تأییدنشده: عبور از «در انتظار» به پردازش/ارسال فقط با «تأیید پرداخت» (وگرنه
     // سفارش بدون پرداخت ثبت‌شده‌ی موفق می‌ماند و فایل/فاکتور/امتیازش به هم می‌ریزد)
@@ -322,9 +332,8 @@ export class OrdersService {
     if (statusChanged && order.customer?.phone) {
       const label = STATUS_FA[dto.status as string] ?? dto.status;
       let msg = `سفارش شماره ${order.orderNumber} ${label}.`;
-      const track = data.trackingCode ?? order.trackingCode;
-      if (dto.status === 'SHIPPED' && track) {
-        msg += ` کد رهگیری: ${track}`;
+      if (dto.status === 'SHIPPED') {
+        msg += shipmentSmsLines(shipmentInfo({ ...order, ...data }));
       }
       // سفارش دستیِ کالای فایلی همین حالا قطعی شد → لینک دانلود برای مشتری
       const nowUnlocked = downloadsUnlocked({ ...order, status: dto.status as string });
@@ -332,6 +341,19 @@ export class OrdersService {
         msg += `\nدانلود فایل‌ها:\n${this.digital.downloadsPageUrl(order.id)}`;
       }
       void this.sms.send(order.customer.phone, msg);
+    } else if (
+      // کد رهگیری بعد از «ارسال شد» ثبت یا اصلاح شد → مشتری باید خبردار شود
+      !statusChanged &&
+      order.status === 'SHIPPED' &&
+      order.customer?.phone &&
+      data.trackingCode &&
+      data.trackingCode !== normalizeTrackingCode(order.trackingCode ?? '')
+    ) {
+      const info = shipmentInfo({ ...order, ...data });
+      void this.sms.send(
+        order.customer.phone,
+        `رهگیری سفارش شماره ${order.orderNumber}:${shipmentSmsLines(info)}`,
+      );
     }
 
     return updated;

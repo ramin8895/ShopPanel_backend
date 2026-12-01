@@ -30,6 +30,7 @@ import { PricingService } from '../campaigns/pricing.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { SeoService } from '../seo/seo.service';
 import { trackingAllowedForHost } from '../seo/seo.types';
+import { guessCarrier } from '../../common/utils/shipment';
 import { normalizeThemeSettings } from '../../common/utils/theme-settings';
 import { normalizeSliderSettings, safeLink } from '../../common/utils/slider-settings';
 import { collectRefs, normalizeMenuSettings, resolveMenu } from '../../common/utils/menu-settings';
@@ -1569,6 +1570,7 @@ export class StorefrontService {
     let shippingCost = 0;
     let shippingMethodId: string | null = null;
     let shippingMethodName: string | null = null;
+    let shippingCarrier: string | null = null;
     let shippingOnDelivery = false;
     if (requiresShipping && dto.shippingMethodId) {
       const method = await this.prisma.shippingMethod.findFirst({
@@ -1580,6 +1582,7 @@ export class StorefrontService {
       shippingCost = ShippingService.resolveCost(method, subtotal);
       shippingMethodId = method.id;
       shippingMethodName = method.name;
+      shippingCarrier = method.carrier ?? guessCarrier(method.name);
       shippingOnDelivery = method.type === 'ON_DELIVERY';
     }
 
@@ -1771,6 +1774,7 @@ export class StorefrontService {
           pointsUsed,
           shippingMethodId,
           shippingMethodName,
+          shippingCarrier,
           shippingCost,
           shippingOnDelivery,
           requiresShipping,

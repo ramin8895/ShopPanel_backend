@@ -9,6 +9,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { SHIPPING_CARRIERS, ShippingCarrier } from '../../../common/utils/shipment';
 
 /**
  * FLAT        هزینه‌ی ثابت
@@ -29,6 +30,11 @@ export class CreateShippingMethodDto {
   @IsOptional()
   @IsIn(SHIPPING_TYPES)
   type?: ShippingType;
+
+  /** null = تشخیص خودکار از روی نام */
+  @IsOptional()
+  @IsIn(SHIPPING_CARRIERS)
+  carrier?: ShippingCarrier | null;
 
   @IsOptional()
   @IsNumber()
@@ -57,6 +63,7 @@ export class CreateShippingMethodDto {
 export class UpdateShippingMethodDto {
   @IsOptional() @IsString() @MaxLength(100) name?: string;
   @IsOptional() @IsIn(SHIPPING_TYPES) type?: ShippingType;
+  @IsOptional() @IsIn(SHIPPING_CARRIERS) carrier?: ShippingCarrier | null;
   @IsOptional() @IsNumber() @Min(0) cost?: number;
   @IsOptional() @IsNumber() @Min(0) freeAbove?: number;
   @IsOptional() @IsString() @MaxLength(160) description?: string;

@@ -12,6 +12,7 @@ import { downloadsUnlocked } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { CardToCardService, CARD_TO_CARD } from '../payments/card2card/card-to-card.service';
 import { CustomerLoginDto, CustomerRegisterDto } from './dto/customer-auth.dto';
+import { shipmentInfo } from '../../common/utils/shipment';
 
 export interface CustomerJwtPayload {
   sub: string;
@@ -186,6 +187,9 @@ export class CustomerAuthService {
         paymentState: true,
         totalAmount: true,
         trackingCode: true,
+        shippingCarrier: true,
+        shippingMethodName: true,
+        requiresShipping: true,
         createdAt: true,
         invoiceRequestedAt: true,
         hasCustom: true,
@@ -205,7 +209,16 @@ export class CustomerAuthService {
     // لینک فاکتور غیررسمی/رسمی و امکان درخواست فاکتور رسمی برای هر سفارش
     const links = await this.invoices.customerLinks(tenantId, orders);
     const out: Record<string, unknown>[] = [];
-    for (const { paymentGateway, paymentState, invoiceRequestedAt, hasCustom, ...o } of orders) {
+    for (const {
+      paymentGateway,
+      paymentState,
+      invoiceRequestedAt,
+      hasCustom,
+      shippingCarrier,
+      shippingMethodName,
+      requiresShipping,
+      ...o
+    } of orders) {
       const hasDigital = o.items.some((i) => i.product?.isDigital);
       const customItems = o.items.filter((i) => i.isCustom);
       const cardPending =
@@ -215,6 +228,10 @@ export class CustomerAuthService {
         (paymentState === 'AWAITING_CARD' || paymentState === 'SUBMITTED');
       out.push({
         ...o,
+        // رهگیری مرسوله (سفارش‌های فقط-فایلی ارسال ندارند)
+        shipment: requiresShipping
+          ? shipmentInfo({ shippingCarrier, shippingMethodName, trackingCode: o.trackingCode })
+          : null,
         // کارت‌به‌کارت: وضعیت و (تا وقتی منتظر واریز/تأیید است) مسیر صفحه‌ی پرداخت
         cardPayment:
           paymentGateway === CARD_TO_CARD

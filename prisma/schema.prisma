@@ -616,6 +616,7 @@ model Order {
   // داده‌های اضافه‌ی درگاه (دیجی‌پی: {type, trackingCode, callbackAt, ...})
   paymentMeta        Json?
   trackingCode       String? // کد رهگیری پست/مرسوله
+  shippingCarrier    String? // شرکت ارسال (snapshot از روش؛ فروشنده می‌تواند تغییرش دهد)
   stockApplied       Boolean       @default(false) // آیا موجودی برای این سفارش کسر شده؟
   pointsUsed         Int           @default(0) // امتیاز خرج‌شده در این سفارش (تخفیف)
   shippingMethodId   String? // روش ارسال انتخاب‌شده (snapshot؛ بدون FK تا حذف روش مشکلی نسازد)
@@ -804,6 +805,7 @@ model ShippingMethod {
   tenantId  String
   tenant    Tenant   @relation(fields: [tenantId], references: [id])
   name      String // نام روش ارسال (مثلا: پست پیشتاز)
+  carrier   String? // شرکت ارسال: POST | TIPAX | COURIER | OTHER (خالی = از روی نام)
   // FLAT (هزینه‌ی ثابت) | FREE_ABOVE (رایگان بالای آستانه) | ON_DELIVERY (پس‌کرایه)
   type        String   @default("FLAT")
   cost        Decimal  @default(0) @db.Decimal(12, 0) // هزینه‌ی ارسال (برای ON_DELIVERY همیشه ۰)

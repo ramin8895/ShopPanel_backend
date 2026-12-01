@@ -11,7 +11,8 @@ import {
 } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, MaxLength, IsIn } from 'class-validator';
+import { SHIPPING_CARRIERS, ShippingCarrier } from '../../common/utils/shipment';
 import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 
 class UpdateOrderStatusDto {
@@ -28,6 +29,10 @@ class UpdateOrderDto {
   @IsString()
   @MaxLength(100)
   trackingCode?: string;
+
+  @IsOptional()
+  @IsIn(SHIPPING_CARRIERS)
+  shippingCarrier?: ShippingCarrier;
 }
 
 class RejectCardDto {
