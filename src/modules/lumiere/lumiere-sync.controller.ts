@@ -1,14 +1,21 @@
 import {
+  BadGatewayException,
+  Body,
   Controller,
   Get,
+  Post,
   Query,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { SkipThrottle } from '@nestjs/throttler';
+import { createHash } from 'crypto';
 import type { Request } from 'express';
 import { LumiereService } from './lumiere.service';
 import { Public } from '../../common/decorators/auth.decorators';
+import { SmsService } from '../sms/sms.service';
+import { LumiereSmsDto } from './dto/lumiere-sms.dto';
 
 /**
  * فید همگام‌سازی که «لومیر» از آن می‌خواند (سمتِ سرور به سرور).
@@ -24,7 +31,16 @@ import { Public } from '../../common/decorators/auth.decorators';
 @SkipThrottle() // the HMAC signature is the protection; a full sync makes many calls/min
 @Controller('lumiere/sync')
 export class LumiereSyncController {
-  constructor(private readonly lumiere: LumiereService) {}
+  /** سقف داخلیِ ارسال از مسیر لومیر (در دقیقه) — پشتیبانِ بالای سقف روزانه‌ی SmsService */
+  private smsWindowStart = 0;
+  private smsInWindow = 0;
+  private static readonly SMS_PER_MINUTE = 60;
+
+  constructor(
+    private readonly lumiere: LumiereService,
+    private readonly sms: SmsService,
+    private readonly config: ConfigService,
+  ) {}
 
   private assertSigned(request: Request): void {
     const timestamp = request.headers['x-lumiere-timestamp'];
@@ -71,5 +87,51 @@ export class LumiereSyncController {
       cursor,
       limit: Number.parseInt(limit ?? '200', 10) || 200,
     });
+  }
+
+  /**
+   * ارسال پیامک برای لومیر (کد ورود کاربران، هشدار کاهش قیمت).
+   *
+   * کلیدهای سرویس‌دهنده‌ی پیامک فقط این‌جاست؛ لومیر خودش هیچ کلیدی ندارد.
+   * امضا روی مسیر + `?h=<sha256 بدنه>` است، پس بدنه (شماره و متن) بعد از امضا
+   * قابل تغییر نیست.
+   *
+   * اگر `code` داده شود و `SMS_LUMIERE_OTP_PATTERN` تنظیم باشد، با الگو (خط
+   * خدماتی) ارسال می‌شود؛ متغیر الگو همان `SMS_OTP_PATTERN_VAR` (پیش‌فرض code)
+   * است. بدون الگو، متنِ آماده‌ی لومیر (با نام برند خودش) فرستاده می‌شود.
+   */
+  @Public()
+  @Post('sms')
+  async sendSms(@Req() request: Request, @Body() body: LumiereSmsDto) {
+    this.assertSigned(request);
+
+    const expected = createHash('sha256')
+      .update(JSON.stringify(body))
+      .digest('hex');
+    const given = new URL(request.originalUrl, 'http://x').searchParams.get('h');
+    if (given !== expected) {
+      throw new UnauthorizedException('امضای درخواست معتبر نیست.');
+    }
+
+    const now = Date.now();
+    if (now - this.smsWindowStart > 60_000) {
+      this.smsWindowStart = now;
+      this.smsInWindow = 0;
+    }
+    if (++this.smsInWindow > LumiereSyncController.SMS_PER_MINUTE) {
+      throw new BadGatewayException('سقف ارسال پیامک لومیر پر شده است.');
+    }
+
+    const pattern = this.config.get<string>('SMS_LUMIERE_OTP_PATTERN');
+    if (body.code && pattern) {
+      const variable = this.config.get<string>('SMS_OTP_PATTERN_VAR') || 'code';
+      if (await this.sms.sendPattern(body.to, pattern, { [variable]: body.code })) {
+        return { ok: true };
+      }
+      // الگو ناموفق بود: به متن ساده برگرد
+    }
+    const result = await this.sms.sendResult(body.to, body.text);
+    if (!result.ok) throw new BadGatewayException(result.error ?? 'ارسال ناموفق بود.');
+    return { ok: true };
   }
 }
