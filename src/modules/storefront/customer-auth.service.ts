@@ -46,12 +46,13 @@ export class CustomerAuthService {
     const customer = existing
       ? await this.prisma.customer.update({
           where: { id: existing.id },
-          data: { passwordHash, fullName: dto.fullName ?? existing.fullName },
+          data: { passwordHash, email: dto.email.trim().toLowerCase(), fullName: dto.fullName ?? existing.fullName },
         })
       : await this.prisma.customer.create({
           data: {
             tenantId,
             phone: dto.phone,
+            email: dto.email.trim().toLowerCase(),
             fullName: dto.fullName,
             passwordHash,
           },
