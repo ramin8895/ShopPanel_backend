@@ -91,10 +91,17 @@ export class CustomerAuthService {
   async startSmsLogin(tenantId: string, rawPhone: string) {
     const phone = normalizePhone(rawPhone);
     if (!/^09\d{9}$/.test(phone)) throw new UnauthorizedException('شماره موبایل معتبر نیست');
-    const customer = await this.prisma.customer.findUnique({
-      where: { tenantId_phone: { tenantId, phone } }, select: { id: true },
-    });
-    await this.otp.send(phone, customer ? 'LOGIN' : 'REGISTER');
+    const [customer, tenant] = await Promise.all([
+      this.prisma.customer.findUnique({
+        where: { tenantId_phone: { tenantId, phone } }, select: { id: true },
+      }),
+      this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }),
+    ]);
+    await this.otp.send(
+      phone,
+      customer ? 'LOGIN' : 'REGISTER',
+      tenant?.name?.trim() || 'نکس کارت',
+    );
     return { sent: true };
   }
 
