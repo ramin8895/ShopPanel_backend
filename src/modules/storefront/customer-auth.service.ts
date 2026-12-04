@@ -103,12 +103,12 @@ export class CustomerAuthService {
       // فقط ایمیل تأییدشده‌ی گوگل می‌تواند به حساب موجود همین فروشگاه متصل شود.
       const byEmail = await this.prisma.customer.findUnique({
         where: { tenantId_email: { tenantId, email: identity.email } },
+        select: { id: true },
       });
       if (byEmail) {
-        customer = await this.prisma.customer.update({
-          where: { id: byEmail.id },
-          data: { googleSubject: identity.subject },
-        });
+        // ایمیل‌های واردشده در ثبت‌نام معمولی لزوماً تأییدشده نیستند؛
+        // اتصال خودکار بر اساس ایمیل می‌تواند حساب مشتری را تصاحب کند.
+        throw new ConflictException('این ایمیل از قبل در این فروشگاه حساب دارد؛ ابتدا با روش قبلی وارد شوید');
       } else {
         customer = await this.prisma.customer.create({
           data: {
