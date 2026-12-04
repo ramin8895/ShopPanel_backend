@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { IsNotEmpty, IsString } from 'class-validator';
 import { AuthService } from './auth.service';
 import { ImpersonationService } from './impersonation.service';
-import { LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
+import { CompleteCredentialsDto, LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
 import {
   Public,
   NoImpersonation,
@@ -50,7 +50,21 @@ export class AuthController {
     return this.authService.phoneVerify(dto);
   }
 
-  // ---------- سوپرادمین: ایمیل + رمز (+ کد پیامکی) ----------
+  // ---------- تکمیل مشخصات ورود فروشنده پس از تأیید پیامک ----------
+
+  @NoImpersonation()
+  @Post('credentials/complete')
+  completeCredentials(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CompleteCredentialsDto,
+  ) {
+    if (user.role !== 'OWNER') {
+      throw new ForbiddenException('این عملیات فقط برای حساب فروشنده مجاز است');
+    }
+    return this.authService.completeCredentials(user.userId, dto);
+  }
+
+  // ---------- ورود با ایمیل/نام کاربری + رمز (سوپرادمین با OTP دومرحله‌ای) ----------
   // ثبت‌نام با ایمیل، ورود با ایمیل/رمز برای فروشنده و بازیابی رمز حذف شدند.
 
   @Public()
