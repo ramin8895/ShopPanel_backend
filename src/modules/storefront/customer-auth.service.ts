@@ -158,7 +158,7 @@ export class CustomerAuthService {
       },
     });
     if (!customer) throw new UnauthorizedException();
-    return customer;
+    return { ...customer, phone: customer.phone ?? '' };
   }
 
   /** ویرایش پروفایل مشتریِ وارد‌شده (نام، ایمیل، آدرس). */
