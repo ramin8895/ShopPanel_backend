@@ -1,5 +1,6 @@
 import {
   Injectable,
+  BadRequestException,
   ConflictException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -18,7 +19,7 @@ import { CustomerLoginDto, CustomerRegisterDto } from './dto/customer-auth.dto';
 export interface CustomerJwtPayload {
   sub: string;
   tenantId: string;
-  phone?: string | null;
+  phone: string;
   typ: 'customer';
 }
 
@@ -83,7 +84,7 @@ export class CustomerAuthService {
 
 
   /** ورود/ثبت‌نام گوگل مشتری؛ identity و ایمیل verified در محدوده‌ی همین tenant */
-  async googleLogin(tenantId: string, idToken: string) {
+  async googleLogin(tenantId: string, idToken: string, phone: string) {
     const settings = await this.prisma.storeSettings.findUnique({
       where: { tenantId },
       select: { googleLoginEnabled: true },
@@ -96,29 +97,42 @@ export class CustomerAuthService {
       this.config.get<string>('GOOGLE_CLIENT_ID'),
     );
 
+    const normalizedPhone = phone.trim();
     let customer = await this.prisma.customer.findUnique({
       where: { tenantId_googleSubject: { tenantId, googleSubject: identity.subject } },
     });
-    if (!customer) {
+    if (customer) {
+      if (customer.phone !== normalizedPhone) {
+        throw new ConflictException('شماره موبایل با شماره ثبت‌شده برای این حساب گوگل مطابقت ندارد');
+      }
+    } else {
       // فقط ایمیل تأییدشده‌ی گوگل می‌تواند به حساب موجود همین فروشگاه متصل شود.
-      const byEmail = await this.prisma.customer.findUnique({
+      // ایمیل ثبت‌نام معمولی لزوماً تأییدشده نیست؛ اتصال خودکار امن نیست.
+      const byEmail = await this.prisma.customer.findFirst({
         where: { tenantId, email: identity.email },
         select: { id: true },
       });
       if (byEmail) {
-        // ایمیل‌های واردشده در ثبت‌نام معمولی لزوماً تأییدشده نیستند؛
-        // اتصال خودکار بر اساس ایمیل می‌تواند حساب مشتری را تصاحب کند.
         throw new ConflictException('این ایمیل از قبل در این فروشگاه حساب دارد؛ ابتدا با روش قبلی وارد شوید');
-      } else {
-        customer = await this.prisma.customer.create({
-          data: {
-            tenantId,
-            email: identity.email,
-            googleSubject: identity.subject,
-            fullName: identity.name ?? null,
-          },
-        });
       }
+
+      const byPhone = await this.prisma.customer.findUnique({
+        where: { tenantId_phone: { tenantId, phone: normalizedPhone } },
+        select: { id: true },
+      });
+      if (byPhone) {
+        throw new ConflictException('این شماره قبلاً در این فروشگاه ثبت شده است؛ با روش قبلی وارد شوید');
+      }
+
+      customer = await this.prisma.customer.create({
+        data: {
+          tenantId,
+          phone: normalizedPhone,
+          email: identity.email,
+          googleSubject: identity.subject,
+          fullName: identity.name ?? null,
+        },
+      });
     }
     return this.buildAuthResponse(customer);
   }
@@ -296,7 +310,7 @@ export class CustomerAuthService {
   private buildAuthResponse(customer: {
     id: string;
     tenantId: string;
-    phone: string | null;
+    phone: string;
     fullName: string | null;
     email: string | null;
   }) {
