@@ -309,7 +309,7 @@ export class CustomerAuthService {
       accessToken: this.jwt.sign(payload),
       customer: {
         id: customer.id,
-        phone: customer.phone,
+        phone: customer.phone ?? '',
         fullName: customer.fullName,
         email: customer.email,
       },
