@@ -510,6 +510,7 @@ model Customer {
   fullName      String?
   phone         String
   email         String?
+  username      String?
   passwordHash  String? // برای حساب مشتری (اختیاری؛ مشتری‌های ساخته‌شده در تسویه رمز ندارند)
   address       Json?
   loyaltyPoints Int      @default(0) // موجودی امتیاز باشگاه مشتریان
@@ -523,6 +524,7 @@ model Customer {
   addresses           CustomerAddress[]
 
   @@unique([tenantId, phone])
+  @@unique([tenantId, username])
   @@index([tenantId])
 }
 
