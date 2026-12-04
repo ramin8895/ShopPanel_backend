@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { IsNotEmpty, IsString } from 'class-validator';
 import { AuthService } from './auth.service';
 import { ImpersonationService } from './impersonation.service';
-import { LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
+import { LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto, SellerRegisterDto, SellerRegisterStartDto, SetCredentialsDto } from './dto/auth.dto';
 import {
   Public,
   NoImpersonation,
@@ -48,6 +48,30 @@ export class AuthController {
   @Post('phone/verify')
   phoneVerify(@Body() dto: PhoneVerifyDto) {
     return this.authService.phoneVerify(dto);
+  }
+
+  // ---------- ثبت‌نام کامل فروشنده ----------
+
+  @Public()
+  @Throttle(PHONE_START_LIMIT)
+  @Post('register/start')
+  sellerRegisterStart(@Body() dto: SellerRegisterStartDto) {
+    return this.authService.sellerRegisterStart(dto);
+  }
+
+  @Public()
+  @Throttle(LOGIN_LIMIT)
+  @Post('register/verify')
+  sellerRegister(@Body() dto: SellerRegisterDto) {
+    return this.authService.sellerRegister(dto);
+  }
+
+  /** تکمیل ایمیل/نام کاربری/رمز برای فروشندگان قدیمی که قبلاً فقط OTP داشتند */
+  @NoImpersonation()
+  @Throttle(LOGIN_LIMIT)
+  @Post('credentials/complete')
+  setCredentials(@CurrentUser() user: AuthUser, @Body() dto: SetCredentialsDto) {
+    return this.authService.setCredentials(user.userId, dto);
   }
 
   // ---------- سوپرادمین: ایمیل + رمز (+ کد پیامکی) ----------
