@@ -35,6 +35,8 @@ import { NotifyStockDto } from './dto/notify-stock.dto';
 import {
   CustomerLoginDto,
   CustomerRegisterDto,
+  CustomerSmsStartDto,
+  CustomerSmsVerifyDto,
   UpdateCustomerProfileDto,
 } from './dto/customer-auth.dto';
 import { Public } from '../../common/decorators/auth.decorators';
@@ -84,6 +86,20 @@ export class StorefrontController {
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.customerAuth.register(tenantId, dto);
+  }
+
+  @Throttle(CUSTOMER_AUTH_LIMIT)
+  @Post('auth/sms/start')
+  async customerSmsStart(@Headers('x-store-host') host: string, @Body() dto: CustomerSmsStartDto) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.customerAuth.startSmsLogin(tenantId, dto.phone);
+  }
+
+  @Throttle(CUSTOMER_AUTH_LIMIT)
+  @Post('auth/sms/verify')
+  async customerSmsVerify(@Headers('x-store-host') host: string, @Body() dto: CustomerSmsVerifyDto) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.customerAuth.verifySmsLogin(tenantId, dto.phone, dto.code);
   }
 
   @Throttle(CUSTOMER_AUTH_LIMIT)
