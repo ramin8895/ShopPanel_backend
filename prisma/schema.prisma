@@ -527,7 +527,6 @@ model Customer {
 
   @@unique([tenantId, phone])
   @@unique([tenantId, googleSubject])
-  @@unique([tenantId, email])
   @@index([tenantId])
 }
 
