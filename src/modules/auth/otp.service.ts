@@ -38,7 +38,11 @@ export class OtpService {
   ) {}
 
   /** تولید و ارسال کد؛ phone باید از قبل نرمال شده باشد. */
-  async send(phone: string, purpose: OtpPurpose): Promise<void> {
+  async send(
+    phone: string,
+    purpose: OtpPurpose,
+    senderName = 'نکس کارت',
+  ): Promise<void> {
     if (!IRAN_MOBILE.test(phone)) {
       throw new BadRequestException('شماره موبایل معتبر نیست.');
     }
@@ -81,7 +85,7 @@ export class OtpService {
     });
 
     // اگر الگوی OTP تنظیم شده باشد با pattern می‌رود، وگرنه متن ساده
-    await this.sms.sendOtp(phone, code);
+    await this.sms.sendOtp(phone, code, senderName);
     // در حالت توسعه (SMS_PROVIDER=log) کد در لاگ سرور دیده می‌شود.
     this.logger.log(`OTP ${purpose} for ${phone} generated`);
   }
