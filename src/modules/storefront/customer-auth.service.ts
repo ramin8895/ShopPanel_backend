@@ -78,7 +78,7 @@ export class CustomerAuthService {
   async login(tenantId: string, dto: CustomerLoginDto) {
     const identifier = dto.identifier.trim().toLowerCase();
     const customer = await this.prisma.customer.findFirst({
-      where: { tenantId, OR: [{ email: identifier }, { username: identifier }] },
+      where: { tenantId, OR: [{ email: { equals: identifier, mode: 'insensitive' } }, { username: identifier }] },
     });
     if (!customer?.passwordHash) {
       throw new UnauthorizedException('ایمیل/نام کاربری یا رمز عبور اشتباه است');
