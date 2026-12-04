@@ -1,23 +1,27 @@
 import {
   IsEmail,
-  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
   Length,
+  Matches,
   MaxLength,
+  MinLength,
 } from 'class-validator';
 
+/** ایمیل یا نام کاربری + رمز؛ برای فروشنده و سوپرادمین */
 export class LoginDto {
-  @IsEmail()
-  email: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(254)
+  identifier: string;
 
   @IsNotEmpty()
   @IsString()
   password: string;
 }
 
-/** مرحله‌ی دوم ورود با رمز: تأیید کد پیامکی (۲مرحله‌ای) */
+/** مرحله‌ی دوم ورود سوپرادمین: تأیید کد پیامکی */
 export class LoginVerifyDto {
   @IsEmail()
   email: string;
@@ -27,7 +31,25 @@ export class LoginVerifyDto {
   code: string;
 }
 
-/** ورود/ثبت‌نام فروشنده با موبایل — مرحله‌ی ۱: ارسال کد */
+/** تکمیل اطلاعات ورود فروشنده پس از احراز مالکیت شماره با OTP */
+export class CompleteCredentialsDto {
+  @IsEmail()
+  @MaxLength(254)
+  email: string;
+
+  @IsString()
+  @Matches(/^[a-zA-Z0-9._-]{3,30}$/, {
+    message: 'نام کاربری باید ۳ تا ۳۰ کاراکتر و شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد',
+  })
+  username: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(100)
+  password: string;
+}
+
+/** ورود فروشنده با موبایل — مرحله‌ی ۱: ارسال کد */
 export class PhoneStartDto {
   @IsString()
   @IsNotEmpty({ message: 'شماره موبایل الزامی است' })
