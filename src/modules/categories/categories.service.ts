@@ -10,7 +10,17 @@ export class CategoriesService {
     private readonly seo: SeoService,
   ) {}
 
+  private async assertParentBelongsToTenant(parentId?: string | null) {
+    if (!parentId) return;
+    const parent = await this.prisma.scoped.category.findFirst({
+      where: { id: parentId },
+      select: { id: true },
+    });
+    if (!parent) throw new NotFoundException('دسته‌بندی والد معتبر نیست');
+  }
+
   async create(dto: CreateCategoryDto) {
+    await this.assertParentBelongsToTenant(dto.parentId);
     const cat = await this.prisma.scoped.category.create({ data: dto as any });
     await this.seo.onPathLive(cat.tenantId, `/category/${cat.slug}`);
     return cat;
@@ -52,6 +62,10 @@ export class CategoriesService {
 
   async update(id: string, dto: UpdateCategoryDto) {
     const current = await this.findOne(id);
+    if (dto.parentId !== undefined) {
+      if (dto.parentId === id) throw new NotFoundException('دسته‌بندی نمی‌تواند والد خودش باشد');
+      await this.assertParentBelongsToTenant(dto.parentId);
+    }
     const cat = await this.prisma.scoped.category.update({
       where: { id },
       data: dto as any,
