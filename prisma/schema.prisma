@@ -510,7 +510,7 @@ model Customer {
   tenantId      String
   tenant        Tenant   @relation(fields: [tenantId], references: [id])
   fullName      String?
-  phone         String
+  phone         String?
   email         String?
   googleSubject String?
   passwordHash  String? // برای حساب مشتری (اختیاری؛ مشتری‌های ساخته‌شده در تسویه رمز ندارند)
