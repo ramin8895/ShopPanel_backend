@@ -1,5 +1,6 @@
 import {
   Injectable,
+  BadRequestException,
   ConflictException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -10,6 +11,8 @@ import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
 import { downloadsUnlocked } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
+import { ConfigService } from '@nestjs/config';
+import { verifyGoogleIdToken } from '../../common/utils/google-id-token';
 import { CardToCardService, CARD_TO_CARD } from '../payments/card2card/card-to-card.service';
 import { CustomerLoginDto, CustomerRegisterDto } from './dto/customer-auth.dto';
 
@@ -29,6 +32,7 @@ export class CustomerAuthService {
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
     private readonly cardToCard: CardToCardService,
+    private readonly config: ConfigService,
   ) {}
 
   async register(tenantId: string, dto: CustomerRegisterDto) {
@@ -46,12 +50,13 @@ export class CustomerAuthService {
     const customer = existing
       ? await this.prisma.customer.update({
           where: { id: existing.id },
-          data: { passwordHash, fullName: dto.fullName ?? existing.fullName },
+          data: { passwordHash, email: dto.email.trim().toLowerCase(), fullName: dto.fullName ?? existing.fullName },
         })
       : await this.prisma.customer.create({
           data: {
             tenantId,
             phone: dto.phone,
+            email: dto.email.trim().toLowerCase(),
             fullName: dto.fullName,
             passwordHash,
           },
@@ -74,6 +79,61 @@ export class CustomerAuthService {
       throw new UnauthorizedException('شماره یا رمز عبور اشتباه است');
     }
 
+    return this.buildAuthResponse(customer);
+  }
+
+
+  /** ورود/ثبت‌نام گوگل مشتری؛ identity و ایمیل verified در محدوده‌ی همین tenant */
+  async googleLogin(tenantId: string, idToken: string, phone?: string) {
+    const settings = await this.prisma.storeSettings.findUnique({
+      where: { tenantId },
+      select: { googleLoginEnabled: true },
+    });
+    if (!settings?.googleLoginEnabled) {
+      throw new UnauthorizedException('ورود با گوگل برای این فروشگاه فعال نیست');
+    }
+    const identity = await verifyGoogleIdToken(
+      idToken,
+      this.config.get<string>('GOOGLE_CLIENT_ID'),
+    );
+
+    let customer = await this.prisma.customer.findUnique({
+      where: { tenantId_googleSubject: { tenantId, googleSubject: identity.subject } },
+    });
+    if (!customer) {
+      // برای ساخت حساب جدید با گوگل، شماره موبایل الزامی است.
+      const normalizedPhone = String(phone ?? '').trim();
+      if (!/^09\d{9}$/.test(normalizedPhone)) {
+        throw new BadRequestException('برای ساخت حساب با گوگل، شماره موبایل معتبر الزامی است');
+      }
+
+      // ایمیل ثبت‌نام معمولی لزوماً تأییدشده نیست؛ اتصال خودکار امن نیست.
+      const byEmail = await this.prisma.customer.findFirst({
+        where: { tenantId, email: identity.email },
+        select: { id: true },
+      });
+      if (byEmail) {
+        throw new ConflictException('این ایمیل از قبل در این فروشگاه حساب دارد؛ ابتدا با روش قبلی وارد شوید');
+      }
+
+      const byPhone = await this.prisma.customer.findUnique({
+        where: { tenantId_phone: { tenantId, phone: normalizedPhone } },
+        select: { id: true },
+      });
+      if (byPhone) {
+        throw new ConflictException('این شماره قبلاً در این فروشگاه ثبت شده است؛ با روش قبلی وارد شوید');
+      }
+
+      customer = await this.prisma.customer.create({
+        data: {
+          tenantId,
+          phone: normalizedPhone,
+          email: identity.email,
+          googleSubject: identity.subject,
+          fullName: identity.name ?? null,
+        },
+      });
+    }
     return this.buildAuthResponse(customer);
   }
 
@@ -112,7 +172,7 @@ export class CustomerAuthService {
       },
     });
     if (!customer) throw new UnauthorizedException();
-    return customer;
+    return { ...customer, phone: customer.phone ?? '' };
   }
 
   /** ویرایش پروفایل مشتریِ وارد‌شده (نام، ایمیل، آدرس). */
@@ -127,7 +187,7 @@ export class CustomerAuthService {
   ) {
     const id = this.resolveCustomerId(tenantId, authHeader);
     // مالکیت با توکن تأیید شده (tenantId داخل توکن چک شده)
-    return this.prisma.customer.update({
+    const updated = await this.prisma.customer.update({
       where: { id },
       data: {
         ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
@@ -145,6 +205,7 @@ export class CustomerAuthService {
         loyaltyPoints: true,
       },
     });
+    return { ...updated, phone: updated.phone ?? '' };
   }
 
   /** سفارش‌های مشتری لاگین‌کرده */
@@ -263,7 +324,7 @@ export class CustomerAuthService {
       accessToken: this.jwt.sign(payload),
       customer: {
         id: customer.id,
-        phone: customer.phone,
+        phone: customer.phone ?? '',
         fullName: customer.fullName,
         email: customer.email,
       },

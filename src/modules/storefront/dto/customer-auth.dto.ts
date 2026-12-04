@@ -11,6 +11,9 @@ import {
 } from 'class-validator';
 
 export class CustomerRegisterDto {
+  @IsEmail({}, { message: 'ایمیل معتبر نیست' })
+  email: string;
+
   @IsString()
   @Matches(/^09\d{9}$/, { message: 'شماره موبایل معتبر نیست (مثال: 09123456789)' })
   phone: string;
@@ -44,4 +47,15 @@ export class UpdateCustomerProfileDto {
   email?: string;
   // آدرس ذخیره‌شده: { fullName, phone, address, postalCode }
   @IsOptional() @IsObject() address?: Record<string, unknown>;
+}
+
+export class CustomerGoogleLoginDto {
+  @IsString()
+  @IsNotEmpty()
+  idToken: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^09\d{9}$/, { message: 'شماره موبایل معتبر نیست (مثال: 09123456789)' })
+  phone?: string;
 }

@@ -215,6 +215,7 @@ export class StorefrontService {
         settings: {
           select: {
             phone: true,
+            googleLoginEnabled: true,
             address: true,
             description: true,
             instagram: true,

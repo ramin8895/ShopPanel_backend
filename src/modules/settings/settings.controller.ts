@@ -67,6 +67,7 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() @MaxLength(60) footerBrandText?: string;
   @IsOptional() @IsString() @MaxLength(200) footerBrandUrl?: string;
   @IsOptional() @IsString() @MaxLength(300) footerBrandImageUrl?: string;
+  @IsOptional() @IsBoolean() googleLoginEnabled?: boolean;
   @IsOptional() @IsBoolean() reviewsNeedApproval?: boolean;
   @IsOptional() @IsBoolean() loyaltyEnabled?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(100) loyaltyPercent?: number;

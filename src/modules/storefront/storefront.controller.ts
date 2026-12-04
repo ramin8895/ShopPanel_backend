@@ -36,6 +36,7 @@ import {
   CustomerLoginDto,
   CustomerRegisterDto,
   UpdateCustomerProfileDto,
+  CustomerGoogleLoginDto,
 } from './dto/customer-auth.dto';
 import { Public } from '../../common/decorators/auth.decorators';
 
@@ -94,6 +95,16 @@ export class StorefrontController {
   ) {
     const tenantId = await this.tenantFromHost(host);
     return this.customerAuth.login(tenantId, dto);
+  }
+
+  @Throttle(CUSTOMER_AUTH_LIMIT)
+  @Post('auth/google')
+  async customerGoogleLogin(
+    @Headers('x-store-host') host: string,
+    @Body() dto: CustomerGoogleLoginDto,
+  ) {
+    const tenantId = await this.tenantFromHost(host);
+    return this.customerAuth.googleLogin(tenantId, dto.idToken, dto.phone);
   }
 
   @Get('auth/me')
