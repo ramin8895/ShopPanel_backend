@@ -28,6 +28,6 @@ import { SmsModule } from '../sms/sms.module';
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, OtpService, ImpersonationService],
   // ImpersonationService برای AdminModule صادر می‌شود تا کد یک‌بارمصرف بسازد
-  exports: [AuthService, ImpersonationService],
+  exports: [AuthService, ImpersonationService, OtpService],
 })
 export class AuthModule {}
