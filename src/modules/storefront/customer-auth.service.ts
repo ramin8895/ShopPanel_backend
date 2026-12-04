@@ -10,13 +10,15 @@ import { InvoicesService } from '../invoices/invoices.service';
 import { DigitalService } from '../digital/digital.service';
 import { downloadsUnlocked } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
+import { ConfigService } from '@nestjs/config';
+import { verifyGoogleIdToken } from '../../common/utils/google-id-token';
 import { CardToCardService, CARD_TO_CARD } from '../payments/card2card/card-to-card.service';
 import { CustomerLoginDto, CustomerRegisterDto } from './dto/customer-auth.dto';
 
 export interface CustomerJwtPayload {
   sub: string;
   tenantId: string;
-  phone: string;
+  phone?: string | null;
   typ: 'customer';
 }
 
@@ -29,6 +31,7 @@ export class CustomerAuthService {
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
     private readonly cardToCard: CardToCardService,
+    private readonly config: ConfigService,
   ) {}
 
   async register(tenantId: string, dto: CustomerRegisterDto) {
@@ -75,6 +78,48 @@ export class CustomerAuthService {
       throw new UnauthorizedException('شماره یا رمز عبور اشتباه است');
     }
 
+    return this.buildAuthResponse(customer);
+  }
+
+
+  /** ورود/ثبت‌نام گوگل مشتری؛ identity و ایمیل verified در محدوده‌ی همین tenant */
+  async googleLogin(tenantId: string, idToken: string) {
+    const settings = await this.prisma.storeSettings.findUnique({
+      where: { tenantId },
+      select: { googleLoginEnabled: true },
+    });
+    if (!settings?.googleLoginEnabled) {
+      throw new UnauthorizedException('ورود با گوگل برای این فروشگاه فعال نیست');
+    }
+    const identity = await verifyGoogleIdToken(
+      idToken,
+      this.config.get<string>('GOOGLE_CLIENT_ID'),
+    );
+
+    let customer = await this.prisma.customer.findUnique({
+      where: { tenantId_googleSubject: { tenantId, googleSubject: identity.subject } },
+    });
+    if (!customer) {
+      // فقط ایمیل تأییدشده‌ی گوگل می‌تواند به حساب موجود همین فروشگاه متصل شود.
+      const byEmail = await this.prisma.customer.findUnique({
+        where: { tenantId_email: { tenantId, email: identity.email } },
+      });
+      if (byEmail) {
+        customer = await this.prisma.customer.update({
+          where: { id: byEmail.id },
+          data: { googleSubject: identity.subject },
+        });
+      } else {
+        customer = await this.prisma.customer.create({
+          data: {
+            tenantId,
+            email: identity.email,
+            googleSubject: identity.subject,
+            fullName: identity.name ?? null,
+          },
+        });
+      }
+    }
     return this.buildAuthResponse(customer);
   }
 
@@ -250,14 +295,14 @@ export class CustomerAuthService {
   private buildAuthResponse(customer: {
     id: string;
     tenantId: string;
-    phone: string;
+    phone: string | null;
     fullName: string | null;
     email: string | null;
   }) {
     const payload: CustomerJwtPayload = {
       sub: customer.id,
       tenantId: customer.tenantId,
-      phone: customer.phone,
+      ...(customer.phone ? { phone: customer.phone } : {}),
       typ: 'customer',
     };
     return {
