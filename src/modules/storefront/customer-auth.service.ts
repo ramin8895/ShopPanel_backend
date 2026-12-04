@@ -52,6 +52,7 @@ export class CustomerAuthService {
       const duplicate = await this.prisma.customer.findFirst({ where: { tenantId, username, NOT: { phone: dto.phone } }, select: { id: true } });
       if (duplicate) throw new ConflictException('این نام کاربری قبلاً استفاده شده است');
     }
+    if (!email && !username) throw new ConflictException('ایمیل یا نام کاربری را وارد کنید');
     const passwordHash = await bcrypt.hash(dto.password, 10);
 
     // اگر مشتری از قبل (در تسویه) ساخته شده، رمز را روی همان ست کن
