@@ -3,14 +3,21 @@ import {
   IsIn,
   IsNotEmpty,
   IsOptional,
+  MinLength,
   IsString,
   Length,
   MaxLength,
 } from 'class-validator';
 
 export class LoginDto {
+  @IsOptional()
   @IsEmail()
-  email: string;
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  identifier?: string;
 
   @IsNotEmpty()
   @IsString()
@@ -48,4 +55,51 @@ export class PhoneVerifyDto {
   @IsString()
   @MaxLength(80)
   fullName?: string;
+}
+
+export class SellerRegisterStartDto {
+  @IsString()
+  @IsNotEmpty()
+  phone: string;
+}
+
+export class SellerRegisterDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  fullName: string;
+
+  @IsEmail()
+  email: string;
+
+  @IsString()
+  @Length(3, 30)
+  username: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  password: string;
+
+  @IsString()
+  @IsNotEmpty()
+  phone: string;
+
+  @IsString()
+  @Length(6, 6)
+  code: string;
+}
+
+export class SetCredentialsDto {
+  @IsEmail()
+  email: string;
+
+  @IsString()
+  @Length(3, 30)
+  username: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  password: string;
 }
