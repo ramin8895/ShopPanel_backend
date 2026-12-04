@@ -281,6 +281,7 @@ export class AuthService {
     email: string;
     role: string;
     fullName: string | null;
+    username?: string | null;
   }) {
     const token = this.jwt.sign({
       sub: user.id,
@@ -294,6 +295,7 @@ export class AuthService {
         email: user.email,
         role: user.role,
         fullName: user.fullName,
+        username: user.username ?? null,
       },
     };
   }
