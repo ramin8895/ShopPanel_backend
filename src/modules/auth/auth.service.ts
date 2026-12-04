@@ -9,7 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
-import { LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
+import { CompleteCredentialsDto, LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
 import { OtpService, normalizePhone } from './otp.service';
 import { sellerPlaceholderEmail } from '../../common/utils/seller-email';
 
@@ -146,8 +146,14 @@ export class AuthService {
    * کد پیامکی می‌فرستد و منتظر تأیید ۲مرحله‌ای می‌ماند (توکن نمی‌دهد).
    */
   async login(dto: LoginDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+    const identifier = dto.identifier.trim();
+    const user = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: { equals: identifier, mode: 'insensitive' } },
+          { username: { equals: identifier, mode: 'insensitive' } },
+        ],
+      },
     });
     if (!user) {
       throw new UnauthorizedException('ایمیل یا رمز عبور اشتباه است');
@@ -156,12 +162,8 @@ export class AuthService {
     if (!valid) {
       throw new UnauthorizedException('ایمیل یا رمز عبور اشتباه است');
     }
-    // ایمیل/رمز فقط برای پنل سوپرادمین؛ فروشنده‌ها با موبایل وارد می‌شوند
-    if (user.role !== 'SUPER_ADMIN') {
-      throw new ForbiddenException(PHONE_ONLY);
-    }
-
-    if (this.otpEnabled() && user.phone) {
+    // سوپرادمین همچنان ورود دومرحله‌ای دارد؛ فروشنده با همین رمز وارد می‌شود.
+    if (user.role === 'SUPER_ADMIN' && this.otpEnabled() && user.phone) {
       // کد ورود دومرحله‌ای؛ اگر کد اخیر هنوز معتبر است (cooldown) نادیده بگیر
       try {
         await this.otp.send(user.phone, 'LOGIN');
@@ -192,6 +194,35 @@ export class AuthService {
    * تمدید توکن: پنل هنگام ورود به داشبورد صدایش می‌زند تا اگر کاربر فعال است،
    * اعتبار یک‌ماهه از نو شروع شود و هیچ‌وقت مجبور به ورود دوباره نشود.
    */
+  /**
+   * ثبت ایمیل/نام کاربری/رمز برای فروشنده‌ای که مالکیت شماره‌اش را با OTP ثابت کرده.
+   * این مسیر احراز هویت‌شده است و در حالت جانشینی قابل استفاده نیست.
+   */
+  async completeCredentials(userId: string, dto: CompleteCredentialsDto) {
+    const email = dto.email.trim().toLowerCase();
+    const username = dto.username.trim();
+    const [emailOwner, usernameOwner] = await Promise.all([
+      this.prisma.user.findUnique({ where: { email }, select: { id: true } }),
+      this.prisma.user.findFirst({
+        where: { username: { equals: username, mode: 'insensitive' } },
+        select: { id: true },
+      }),
+    ]);
+    if (emailOwner && emailOwner.id !== userId) {
+      throw new BadRequestException('این ایمیل قبلاً برای حساب دیگری ثبت شده است');
+    }
+    if (usernameOwner && usernameOwner.id !== userId) {
+      throw new BadRequestException('این نام کاربری قبلاً ثبت شده است');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { email, username, passwordHash },
+    });
+    return this.buildAuthResponse(user);
+  }
+
   async refresh(userId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
@@ -210,6 +241,7 @@ export class AuthService {
     email: string;
     role: string;
     fullName: string | null;
+    username?: string | null;
   }) {
     const token = this.jwt.sign({
       sub: user.id,
@@ -223,6 +255,7 @@ export class AuthService {
         email: user.email,
         role: user.role,
         fullName: user.fullName,
+        username: user.username ?? null,
       },
     };
   }
