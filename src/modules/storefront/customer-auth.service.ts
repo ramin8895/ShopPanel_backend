@@ -102,7 +102,7 @@ export class CustomerAuthService {
     if (!customer) {
       // فقط ایمیل تأییدشده‌ی گوگل می‌تواند به حساب موجود همین فروشگاه متصل شود.
       const byEmail = await this.prisma.customer.findUnique({
-        where: { tenantId_email: { tenantId, email: identity.email } },
+        where: { tenantId, email: identity.email },
         select: { id: true },
       });
       if (byEmail) {
@@ -173,7 +173,7 @@ export class CustomerAuthService {
   ) {
     const id = this.resolveCustomerId(tenantId, authHeader);
     // مالکیت با توکن تأیید شده (tenantId داخل توکن چک شده)
-    return this.prisma.customer.update({
+    const updated = await this.prisma.customer.update({
       where: { id },
       data: {
         ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
@@ -191,6 +191,7 @@ export class CustomerAuthService {
         loyaltyPoints: true,
       },
     });
+    return { ...updated, phone: updated.phone ?? '' };
   }
 
   /** سفارش‌های مشتری لاگین‌کرده */
