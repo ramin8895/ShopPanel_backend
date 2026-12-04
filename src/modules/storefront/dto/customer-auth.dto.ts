@@ -48,3 +48,9 @@ export class UpdateCustomerProfileDto {
   // آدرس ذخیره‌شده: { fullName, phone, address, postalCode }
   @IsOptional() @IsObject() address?: Record<string, unknown>;
 }
+
+export class CustomerGoogleLoginDto {
+  @IsString()
+  @IsNotEmpty()
+  idToken: string;
+}
