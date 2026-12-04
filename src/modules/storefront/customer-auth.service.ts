@@ -4,6 +4,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { OtpService, normalizePhone } from '../auth/otp.service';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InvoicesService } from '../invoices/invoices.service';
@@ -29,6 +30,7 @@ export class CustomerAuthService {
     private readonly digital: DigitalService,
     private readonly customOrders: CustomOrdersService,
     private readonly cardToCard: CardToCardService,
+    private readonly otp: OtpService,
   ) {}
 
   async register(tenantId: string, dto: CustomerRegisterDto) {
@@ -40,19 +42,31 @@ export class CustomerAuthService {
       throw new ConflictException('این شماره قبلاً ثبت‌نام کرده است');
     }
 
+    const email = dto.email?.trim().toLowerCase() || null;
+    const username = dto.username?.trim().toLowerCase() || null;
+    if (email) {
+      const duplicate = await this.prisma.customer.findFirst({ where: { tenantId, email, NOT: { phone: dto.phone } }, select: { id: true } });
+      if (duplicate) throw new ConflictException('این ایمیل قبلاً در این فروشگاه ثبت شده است');
+    }
+    if (username) {
+      const duplicate = await this.prisma.customer.findFirst({ where: { tenantId, username, NOT: { phone: dto.phone } }, select: { id: true } });
+      if (duplicate) throw new ConflictException('این نام کاربری قبلاً استفاده شده است');
+    }
     const passwordHash = await bcrypt.hash(dto.password, 10);
 
     // اگر مشتری از قبل (در تسویه) ساخته شده، رمز را روی همان ست کن
     const customer = existing
       ? await this.prisma.customer.update({
           where: { id: existing.id },
-          data: { passwordHash, fullName: dto.fullName ?? existing.fullName },
+          data: { passwordHash, fullName: dto.fullName ?? existing.fullName, email: email ?? existing.email, username: username ?? existing.username },
         })
       : await this.prisma.customer.create({
           data: {
             tenantId,
             phone: dto.phone,
             fullName: dto.fullName,
+            email,
+            username,
             passwordHash,
           },
         });
@@ -61,19 +75,36 @@ export class CustomerAuthService {
   }
 
   async login(tenantId: string, dto: CustomerLoginDto) {
-    const customer = await this.prisma.customer.findUnique({
-      where: { tenantId_phone: { tenantId, phone: dto.phone } },
+    const identifier = dto.identifier.trim().toLowerCase();
+    const customer = await this.prisma.customer.findFirst({
+      where: { tenantId, OR: [{ email: identifier }, { username: identifier }] },
     });
-
     if (!customer?.passwordHash) {
-      throw new UnauthorizedException('شماره یا رمز عبور اشتباه است');
+      throw new UnauthorizedException('ایمیل/نام کاربری یا رمز عبور اشتباه است');
     }
-
     const valid = await bcrypt.compare(dto.password, customer.passwordHash);
-    if (!valid) {
-      throw new UnauthorizedException('شماره یا رمز عبور اشتباه است');
-    }
+    if (!valid) throw new UnauthorizedException('ایمیل/نام کاربری یا رمز عبور اشتباه است');
+    return this.buildAuthResponse(customer);
+  }
 
+  async startSmsLogin(tenantId: string, rawPhone: string) {
+    const phone = normalizePhone(rawPhone);
+    if (!/^09\\d{9}$/.test(phone)) throw new UnauthorizedException('شماره موبایل معتبر نیست');
+    const customer = await this.prisma.customer.findUnique({
+      where: { tenantId_phone: { tenantId, phone } }, select: { id: true },
+    });
+    await this.otp.send(phone, customer ? 'LOGIN' : 'REGISTER');
+    return { sent: true };
+  }
+
+  async verifySmsLogin(tenantId: string, rawPhone: string, code: string) {
+    const phone = normalizePhone(rawPhone);
+    if (!/^09\\d{9}$/.test(phone)) throw new UnauthorizedException('شماره موبایل معتبر نیست');
+    const existing = await this.prisma.customer.findUnique({
+      where: { tenantId_phone: { tenantId, phone } },
+    });
+    await this.otp.verify(phone, code, existing ? 'LOGIN' : 'REGISTER');
+    const customer = existing ?? await this.prisma.customer.create({ data: { tenantId, phone } });
     return this.buildAuthResponse(customer);
   }
 
@@ -107,6 +138,7 @@ export class CustomerAuthService {
         phone: true,
         fullName: true,
         email: true,
+        username: true,
         address: true,
         loyaltyPoints: true,
       },
@@ -266,6 +298,7 @@ export class CustomerAuthService {
         phone: customer.phone,
         fullName: customer.fullName,
         email: customer.email,
+        username: (customer as any).username ?? null,
       },
     };
   }
