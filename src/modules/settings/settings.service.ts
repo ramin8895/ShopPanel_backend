@@ -27,6 +27,7 @@ import { normalizeCatalogSettings } from '../../common/utils/catalog-settings';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { resolveStoreBaseUrl } from '../../common/utils/store-url';
 import { PageStatsService } from '../analytics/page-stats.service';
+import { normalizeStoreBenefits, validateStoreBenefits } from '../../common/utils/store-benefits';
 
 /** ارقام فارسی/عربی → انگلیسی و حذف فاصله/خط تیره؛ +98 و 0098 → 0 */
 export function normalizeIranMobile(raw: string): string {
@@ -236,6 +237,38 @@ export class SettingsService {
       throw new BadRequestException('حداکثر ۳ شماره برای اعلان سفارش مجاز است');
     }
     return out;
+  }
+
+  /** مزیت‌های صفحه اصلی؛ تنظیمات کاملاً مستقل برای هر tenant */
+  async getStoreBenefits() {
+    const tenantId = this.cls.get<string>('tenantId');
+    const row = await this.prisma.storeSettings.findUnique({
+      where: { tenantId }, select: { featuresBarItems: true, featuresBarPosition: true },
+    });
+    return {
+      items: normalizeStoreBenefits(row?.featuresBarItems),
+      position: row?.featuresBarPosition ?? 'top',
+    };
+  }
+
+  async updateStoreBenefits(data: { items: unknown; position?: string }) {
+    const tenantId = this.cls.get<string>('tenantId');
+    let items;
+    try { items = validateStoreBenefits(data.items); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'مزیت‌ها نامعتبر هستند'); }
+    const position = data.position ?? (await this.prisma.storeSettings.findUnique({
+      where: { tenantId }, select: { featuresBarPosition: true },
+    }))?.featuresBarPosition ?? 'top';
+    if (!['top', 'bottom', 'hidden'].includes(position)) {
+      throw new BadRequestException('جایگاه نمایش مزیت‌ها نامعتبر است');
+    }
+    const saved = await this.prisma.storeSettings.upsert({
+      where: { tenantId },
+      create: { tenantId, featuresBarItems: items as any, featuresBarPosition: position },
+      update: { featuresBarItems: items as any, featuresBarPosition: position },
+      select: { featuresBarItems: true, featuresBarPosition: true },
+    });
+    return { items: normalizeStoreBenefits(saved.featuresBarItems), position: saved.featuresBarPosition };
   }
 
   /** پیامک آزمایشی به شماره‌های ذخیره‌شده‌ی اعلان سفارش */
