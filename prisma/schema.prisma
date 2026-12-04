@@ -15,6 +15,7 @@ model User {
   id           String   @id @default(uuid())
   email        String   @unique
   username     String?  @unique
+  googleSubject String?  @unique
   passwordHash String
   fullName     String?
   phone        String?  @unique
@@ -511,6 +512,7 @@ model Customer {
   fullName      String?
   phone         String
   email         String?
+  googleSubject String?
   passwordHash  String? // برای حساب مشتری (اختیاری؛ مشتری‌های ساخته‌شده در تسویه رمز ندارند)
   address       Json?
   loyaltyPoints Int      @default(0) // موجودی امتیاز باشگاه مشتریان
@@ -524,6 +526,8 @@ model Customer {
   addresses           CustomerAddress[]
 
   @@unique([tenantId, phone])
+  @@unique([tenantId, googleSubject])
+  @@unique([tenantId, email])
   @@index([tenantId])
 }
 
