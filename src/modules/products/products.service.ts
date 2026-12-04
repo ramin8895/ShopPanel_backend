@@ -111,7 +111,20 @@ export class ProductsService {
     });
   }
 
+  /** اطمینان از تعلق دسته‌بندی و برند انتخاب‌شده به فروشگاه جاری. */
+  private async assertCatalogRelations(categoryId?: string | null, brandId?: string | null) {
+    if (categoryId) {
+      const category = await this.prisma.scoped.category.findFirst({ where: { id: categoryId }, select: { id: true } });
+      if (!category) throw new BadRequestException('دسته‌بندی انتخاب‌شده معتبر نیست');
+    }
+    if (brandId) {
+      const brand = await this.prisma.scoped.brand.findFirst({ where: { id: brandId }, select: { id: true } });
+      if (!brand) throw new BadRequestException('برند انتخاب‌شده معتبر نیست');
+    }
+  }
+
   async create(dto: CreateProductDto) {
+    await this.assertCatalogRelations(dto.categoryId, dto.brandId);
     await this.assertWithinProductLimit();
     this.assertPriced(Number(dto.price), dto.priceOnRequest, dto.variants);
     const { images, attributes, variants, ...rest } = dto;
@@ -207,6 +220,7 @@ export class ProductsService {
 
   async update(id: string, dto: UpdateProductDto) {
     const current = await this.findOne(id); // اطمینان از تعلق به همین tenant
+    await this.assertCatalogRelations(dto.categoryId, dto.brandId);
     // قیمت/تنوع‌های نهایی بعد از این ویرایش (آنچه نیامده از وضع فعلی می‌آید)
     // فقط وقتی ویرایش به قیمت/تنوع دست می‌زند (ویرایش سریع موجودی نباید به‌خاطر
     // محصولِ قدیمیِ ناقص رد شود)
