@@ -169,14 +169,19 @@ export class SmsService {
    * ارسال کد تأیید. اگر SMS_OTP_PATTERN تنظیم شده و provider الگو دارد،
    * از الگو (خط خدماتی — مطمئن‌تر برای OTP) استفاده می‌کند؛ وگرنه متن ساده.
    */
-  async sendOtp(to: string, code: string): Promise<void> {
+  async sendOtp(
+    to: string,
+    code: string,
+    senderName = 'نکس کارت',
+  ): Promise<void> {
     if (this.otpPattern && this.provider.sendPattern) {
       const ok = await this.sendPattern(to, this.otpPattern, {
         [this.otpPatternVar]: code,
+        sender_name: senderName,
       });
       if (ok) return;
       // اگر الگو ناموفق بود، به متن ساده برگرد
     }
-    await this.send(to, `کد ورود شما به نکس‌کارت: ${code}`);
+    await this.send(to, `کد ورود ${senderName}: ${code}`);
   }
 }
