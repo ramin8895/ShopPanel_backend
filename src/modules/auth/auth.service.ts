@@ -12,6 +12,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto, SellerRegisterDto, SellerRegisterStartDto, SetCredentialsDto } from './dto/auth.dto';
 import { OtpService, normalizePhone } from './otp.service';
 import { sellerPlaceholderEmail } from '../../common/utils/seller-email';
+import { verifyGoogleIdToken } from '../../common/utils/google-id-token';
 
 const IRAN_MOBILE = /^09\d{9}$/;
 /** پیام مشترک وقتی فروشنده سراغ ورود با ایمیل/رمز می‌رود */
@@ -144,6 +145,34 @@ export class AuthService {
       where: { id: userId },
       data: { email, username, passwordHash },
     });
+    return this.buildAuthResponse(user);
+  }
+
+
+  /** ورود فروشنده با Google؛ فقط ایمیل verified و اتصال امن به حساب موجود */
+  async googleLogin(idToken: string) {
+    const identity = await verifyGoogleIdToken(
+      idToken,
+      this.config.get<string>('GOOGLE_CLIENT_ID'),
+    );
+    let user = await this.prisma.user.findUnique({
+      where: { googleSubject: identity.subject },
+    });
+    if (!user) {
+      const byEmail = await this.prisma.user.findUnique({ where: { email: identity.email } });
+      if (byEmail) {
+        if (byEmail.role !== 'OWNER' || /@sellers\./i.test(byEmail.email)) {
+          throw new UnauthorizedException('این حساب را نمی‌توان با گوگل متصل کرد');
+        }
+        user = await this.prisma.user.update({
+          where: { id: byEmail.id },
+          data: { googleSubject: identity.subject },
+        });
+      } else {
+        throw new UnauthorizedException('ابتدا با روش فعلی وارد حساب فروشنده شوید و ایمیل خود را ثبت کنید');
+      }
+    }
+    if (user.role !== 'OWNER') throw new ForbiddenException('ورود گوگل فقط برای حساب فروشنده فعال است');
     return this.buildAuthResponse(user);
   }
 
