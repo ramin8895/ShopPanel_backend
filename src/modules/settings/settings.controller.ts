@@ -32,6 +32,7 @@ import {
   Max,
   MaxLength,
   Min,
+  IsArray,
 } from 'class-validator';
 
 import { RequiresFeature } from '../../common/decorators/requires-feature.decorator';
@@ -166,6 +167,20 @@ export class SettingsController {
   @Patch('settings/store')
   updateStore(@Body() dto: UpdateSettingsDto) {
     return this.settingsService.updateSettings(dto);
+  }
+
+  /** مدیریت مزیت‌های صفحه اصلی فروشگاه */
+  @UseGuards(TenantOwnershipGuard)
+  @Get('settings/store-benefits')
+  getStoreBenefits() {
+    return this.settingsService.getStoreBenefits();
+  }
+
+  @UseGuards(TenantOwnershipGuard)
+  @NoImpersonation()
+  @Patch('settings/store-benefits')
+  updateStoreBenefits(@Body() body: { items: unknown; position?: 'top' | 'bottom' | 'hidden' }) {
+    return this.settingsService.updateStoreBenefits(body);
   }
 
   /** ارسال پیامک آزمایشی به شماره‌های اعلان سفارش (ذخیره‌شده) */
