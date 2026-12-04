@@ -90,7 +90,7 @@ export class CustomerAuthService {
 
   async startSmsLogin(tenantId: string, rawPhone: string) {
     const phone = normalizePhone(rawPhone);
-    if (!/^09\\d{9}$/.test(phone)) throw new UnauthorizedException('شماره موبایل معتبر نیست');
+    if (!/^09\d{9}$/.test(phone)) throw new UnauthorizedException('شماره موبایل معتبر نیست');
     const customer = await this.prisma.customer.findUnique({
       where: { tenantId_phone: { tenantId, phone } }, select: { id: true },
     });
@@ -100,7 +100,7 @@ export class CustomerAuthService {
 
   async verifySmsLogin(tenantId: string, rawPhone: string, code: string) {
     const phone = normalizePhone(rawPhone);
-    if (!/^09\\d{9}$/.test(phone)) throw new UnauthorizedException('شماره موبایل معتبر نیست');
+    if (!/^09\d{9}$/.test(phone)) throw new UnauthorizedException('شماره موبایل معتبر نیست');
     const existing = await this.prisma.customer.findUnique({
       where: { tenantId_phone: { tenantId, phone } },
     });
