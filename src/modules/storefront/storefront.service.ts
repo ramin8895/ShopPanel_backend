@@ -1,6 +1,7 @@
 import { CustomerAddressesService } from './customer-addresses.service';
 import { normalizeAddress } from './address.util';
 import { slugify } from '../../common/utils/slugify';
+import { sanitizeProductDescription } from '../../common/utils/sanitize-product-description';
 import {
   Injectable,
   NotFoundException,
@@ -1012,6 +1013,7 @@ export class StorefrontService {
       : { digitalFiles: [] };
     return {
       ...rest,
+      description: sanitizeProductDescription(String(rest.description ?? '')),
       ...digital,
       ...custom,
       ratingAvg: rating._avg.rating ?? 0,
