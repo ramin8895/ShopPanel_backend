@@ -14,6 +14,7 @@ datasource db {
 model User {
   id           String   @id @default(uuid())
   email        String   @unique
+  username     String?  @unique
   passwordHash String
   fullName     String?
   phone        String?  @unique
@@ -718,6 +719,7 @@ model StoreSettings {
   instagram              String?
   telegram               String?
   whatsapp               String?
+  googleLoginEnabled     Boolean  @default(false) // ورود مشتری با حساب گوگل
   email                  String? // ایمیل تماس فروشگاه (نمایش در فوتر کنار تلفن)
   metaTitle              String?
   metaDescription        String?
