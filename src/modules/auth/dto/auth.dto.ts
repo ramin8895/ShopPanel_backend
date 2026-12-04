@@ -103,3 +103,9 @@ export class SetCredentialsDto {
   @MaxLength(128)
   password: string;
 }
+
+export class GoogleLoginDto {
+  @IsString()
+  @IsNotEmpty()
+  idToken: string;
+}
