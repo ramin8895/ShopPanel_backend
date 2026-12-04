@@ -317,7 +317,7 @@ export class CustomerAuthService {
     const payload: CustomerJwtPayload = {
       sub: customer.id,
       tenantId: customer.tenantId,
-      ...(customer.phone ? { phone: customer.phone } : {}),
+      phone: customer.phone,
       typ: 'customer',
     };
     return {
