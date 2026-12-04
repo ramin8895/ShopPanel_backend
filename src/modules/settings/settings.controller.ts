@@ -21,7 +21,6 @@ import {
 } from '../../common/decorators/current-user.decorator';
 import {
   ArrayMaxSize,
-  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
