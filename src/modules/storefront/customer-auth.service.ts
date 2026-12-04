@@ -84,7 +84,7 @@ export class CustomerAuthService {
 
 
   /** ورود/ثبت‌نام گوگل مشتری؛ identity و ایمیل verified در محدوده‌ی همین tenant */
-  async googleLogin(tenantId: string, idToken: string, phone: string) {
+  async googleLogin(tenantId: string, idToken: string, phone?: string) {
     const settings = await this.prisma.storeSettings.findUnique({
       where: { tenantId },
       select: { googleLoginEnabled: true },
@@ -97,16 +97,16 @@ export class CustomerAuthService {
       this.config.get<string>('GOOGLE_CLIENT_ID'),
     );
 
-    const normalizedPhone = phone.trim();
     let customer = await this.prisma.customer.findUnique({
       where: { tenantId_googleSubject: { tenantId, googleSubject: identity.subject } },
     });
-    if (customer) {
-      if (customer.phone !== normalizedPhone) {
-        throw new ConflictException('شماره موبایل با شماره ثبت‌شده برای این حساب گوگل مطابقت ندارد');
+    if (!customer) {
+      // برای ساخت حساب جدید با گوگل، شماره موبایل الزامی است.
+      const normalizedPhone = String(phone ?? '').trim();
+      if (!/^09\d{9}$/.test(normalizedPhone)) {
+        throw new BadRequestException('برای ساخت حساب با گوگل، شماره موبایل معتبر الزامی است');
       }
-    } else {
-      // فقط ایمیل تأییدشده‌ی گوگل می‌تواند به حساب موجود همین فروشگاه متصل شود.
+
       // ایمیل ثبت‌نام معمولی لزوماً تأییدشده نیست؛ اتصال خودکار امن نیست.
       const byEmail = await this.prisma.customer.findFirst({
         where: { tenantId, email: identity.email },
