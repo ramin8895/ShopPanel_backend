@@ -10,14 +10,14 @@ const ALLOWED_TAGS = new Set([
   'blockquote', 'a', 'img', 'hr', 'span', 'div', 'font',
 ]);
 const VOID_TAGS = new Set(['br', 'img', 'hr']);
-const DROP_CONTENT_TAGS = /<(script|style|iframe|object|embed|svg|math|template|noscript)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi;
+const DROP_CONTENT_TAGS = /<(script|style|iframe|object|embed|svg|math|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
 
 function safeUrl(value: string, image = false): string | null {
-  const compact = value.replace(/[\\u0000-\\u0020\\u007f]+/g, '').trim();
+  const compact = value.replace(/[\u0000-\u0020\u007f]+/g, '').trim();
   if (!compact) return null;
-  if (/^(https?:\\/\\/|mailto:|#)/i.test(compact)) return compact;
-  if (/^\\/(?!\\/)/.test(compact)) return compact;
-  if (image && /^\\.\\.?\\//.test(compact)) return compact;
+  if (/^(https?:\/\/|mailto:|#)/i.test(compact)) return compact;
+  if (/^\/(?!\/)/.test(compact)) return compact;
+  if (image && /^\.\.?\//.test(compact)) return compact;
   return null;
 }
 
@@ -29,18 +29,18 @@ function safeStyle(value: string): string {
     const property = part.slice(0, colon).trim().toLowerCase();
     const raw = part.slice(colon + 1).trim();
     const normalized = raw.toLowerCase();
-    if (!raw || /[<>\\u0000-\\u001f]/.test(raw) || /url\\s*\\(|expression|javascript|@import|\\\\/i.test(raw)) continue;
+    if (!raw || /[<>\u0000-\u001f]/.test(raw) || /url\s*\(|expression|javascript|@import|\\/i.test(raw)) continue;
 
     if (property === 'text-align' && /^(left|right|center|justify)$/.test(normalized)) {
       declarations.push(`text-align:${normalized}`);
     } else if (
       (property === 'color' || property === 'background-color') &&
-      /^(#[0-9a-f]{3,8}|rgba?\\([0-9.,%\\s]+\\)|hsla?\\([0-9.,%\\s]+\\)|[a-z]{3,20})$/i.test(raw)
+      /^(#[0-9a-f]{3,8}|rgba?\([0-9.,%\s]+\)|hsla?\([0-9.,%\s]+\)|[a-z]{3,20})$/i.test(raw)
     ) {
       declarations.push(`${property}:${raw}`);
     } else if (
       property === 'font-size' &&
-      /^(?:[1-9]|[1-3][0-9]|4[0-8])(?:px|pt)$|^(?:0?\\.[5-9]|1(?:\\.[0-9]+)?|2)(?:rem|em)$|^(?:[1-9][0-9]?|100)%$/i.test(normalized)
+      /^(?:[1-9]|[1-3][0-9]|4[0-8])(?:px|pt)$|^(?:0?\.[5-9]|1(?:\.[0-9]+)?|2)(?:rem|em)$|^(?:[1-9][0-9]?|100)%$/i.test(normalized)
     ) {
       declarations.push(`font-size:${normalized}`);
     } else if (
@@ -65,7 +65,7 @@ function safeStyle(value: string): string {
 
 function escapeAttribute(value: string): string {
   return value
-    .replace(/&(?!(?:#\\d+|#x[\\da-f]+|[a-z][\\da-z]+);)/gi, '&amp;')
+    .replace(/&(?!(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);)/gi, '&amp;')
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
@@ -73,7 +73,7 @@ function escapeAttribute(value: string): string {
 
 function attributesFor(tag: string, source: string): string {
   const attrs: string[] = [];
-  const pattern = /([^\\s=/>]+)(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+)))?/g;
+  const pattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(source))) {
     const name = match[1].toLowerCase();
@@ -120,17 +120,17 @@ function attributesFor(tag: string, source: string): string {
 export function sanitizeProductDescription(value: string): string {
   if (!value) return '';
   const withoutDangerousContent = value
-    .replace(/<!--[\\s\\S]*?-->/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
     .replace(DROP_CONTENT_TAGS, '');
 
   return withoutDangerousContent.replace(
-    /<\\/?([a-z][a-z0-9-]*)\\b([^>]*)>/gi,
+    /<\/?([a-z][a-z0-9-]*)\b([^>]*)>/gi,
     (match, rawTag: string, rawAttributes: string) => {
       const tag = rawTag.toLowerCase();
       if (!ALLOWED_TAGS.has(tag)) return '';
-      const closing = /^<\\//.test(match);
+      const closing = /^<\//.test(match);
       if (closing) return VOID_TAGS.has(tag) ? '' : `</${tag}>`;
-      return `<${tag}${attributesFor(tag, rawAttributes.replace(/\\/$/, ''))}${VOID_TAGS.has(tag) ? ' />' : '>'}`;
+      return `<${tag}${attributesFor(tag, rawAttributes.replace(/\/$/, ''))}${VOID_TAGS.has(tag) ? ' />' : '>'}`;
     },
   );
 }
