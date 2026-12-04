@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { IsNotEmpty, IsString } from 'class-validator';
 import { AuthService } from './auth.service';
 import { ImpersonationService } from './impersonation.service';
-import { LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto, SellerRegisterDto, SellerRegisterStartDto, SetCredentialsDto } from './dto/auth.dto';
+import { LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto, SellerRegisterDto, SellerRegisterStartDto, SetCredentialsDto, GoogleLoginDto } from './dto/auth.dto';
 import {
   Public,
   NoImpersonation,
@@ -72,6 +72,13 @@ export class AuthController {
   @Post('credentials/complete')
   setCredentials(@CurrentUser() user: AuthUser, @Body() dto: SetCredentialsDto) {
     return this.authService.setCredentials(user.userId, dto);
+  }
+
+  @Public()
+  @Throttle(LOGIN_LIMIT)
+  @Post('google')
+  googleLogin(@Body() dto: GoogleLoginDto) {
+    return this.authService.googleLogin(dto.idToken);
   }
 
   // ---------- سوپرادمین: ایمیل + رمز (+ کد پیامکی) ----------
