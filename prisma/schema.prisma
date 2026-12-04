@@ -732,6 +732,8 @@ model StoreSettings {
   announcementBgColor    String? // رنگ پس‌زمینه‌ی نوار اعلان (#RRGGBB) — خالی = رنگ پیش‌فرض قالب
   /// جای نوار «ویژگی‌ها» (ارسال سریع، ضمانت اصالت…) در صفحه‌ی اصلی: top | bottom | hidden
   featuresBarPosition    String   @default("top")
+  /// مزیت‌های قابل نمایش در صفحه اصلی فروشگاه (JSON با ساختار نسخه‌دار)
+  featuresBarItems       Json?
   announcementTextColor  String? // رنگ متن نوار اعلان (#RRGGBB) — خالی = خودکار (خوانا روی پس‌زمینه) یا پیش‌فرض قالب
   googleSiteVerification String? // توکن تأیید Google Search Console (متا‌تگ)
   enamadCode             String? // کد/اسنیپت نماد اعتماد الکترونیکی (اینماد) — خالی=مخفی
