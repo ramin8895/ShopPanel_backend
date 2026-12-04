@@ -104,7 +104,7 @@ export class StorefrontController {
     @Body() dto: CustomerGoogleLoginDto,
   ) {
     const tenantId = await this.tenantFromHost(host);
-    return this.customerAuth.googleLogin(tenantId, dto.idToken);
+    return this.customerAuth.googleLogin(tenantId, dto.idToken, dto.phone);
   }
 
   @Get('auth/me')
