@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { normalizeBarcode } from '../../../common/utils/barcode';
+import { sanitizeProductDescription } from '../../../common/utils/sanitize-product-description';
 
 export class ProductImageDto {
   @IsString()
@@ -72,7 +73,7 @@ export class CreateProductDto {
   @Matches(/^\d{8,14}$/, { message: 'بارکد باید ۸ تا ۱۴ رقم باشد.' })
   barcode?: string | null;
   @IsOptional() @IsString() shortDescription?: string;
-  @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() @Transform(({ value }) => typeof value === 'string' ? sanitizeProductDescription(value) : value) description?: string;
 
   // سئو — خالی بماند، از عنوان/توضیح کوتاهِ محصول استفاده می‌شود
   @IsOptional() @IsString() metaTitle?: string;
