@@ -54,7 +54,8 @@ export class CustomerGoogleLoginDto {
   @IsNotEmpty()
   idToken: string;
 
+  @IsOptional()
   @IsString()
   @Matches(/^09\d{9}$/, { message: 'شماره موبایل معتبر نیست (مثال: 09123456789)' })
-  phone: string;
+  phone?: string;
 }
