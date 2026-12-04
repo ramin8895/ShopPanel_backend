@@ -12,7 +12,13 @@ import { extname } from 'path';
 import { randomUUID } from 'crypto';
 import { TenantOwnershipGuard } from '../../common/guards/tenant-ownership.guard';
 
-const ALLOWED = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+const ALLOWED: Record<string, string[]> = {
+  '.jpg': ['image/jpeg'],
+  '.jpeg': ['image/jpeg'],
+  '.png': ['image/png'],
+  '.webp': ['image/webp'],
+  '.gif': ['image/gif'],
+};
 
 @UseGuards(TenantOwnershipGuard)
 @Controller('uploads')
@@ -27,10 +33,10 @@ export class UploadsController {
           cb(null, `${randomUUID()}${ext}`);
         },
       }),
-      limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+      limits: { fileSize: 8 * 1024 * 1024 }, // 8MB
       fileFilter: (_req, file, cb) => {
         const ext = extname(file.originalname).toLowerCase();
-        if (!ALLOWED.includes(ext)) {
+        if (!ALLOWED[ext]?.includes(file.mimetype)) {
           return cb(
             new BadRequestException('فقط فرمت‌های تصویری مجاز هستند'),
             false,
