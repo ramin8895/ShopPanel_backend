@@ -55,6 +55,11 @@ export class TenantOwnershipGuard implements CanActivate {
       throw new ForbiddenException('You do not have access to this store');
     }
 
+    // فروشگاه تعلیق‌شده نباید از مسیرهای عادی پنل/API قابل استفاده باشد.
+    if (tenant.status === 'SUSPENDED') {
+      throw new ForbiddenException('دسترسی این فروشگاه به دلیل تعلیق غیرفعال است');
+    }
+
     // مالک فروشگاه
     if (tenant.ownerId === user.userId) return true;
 

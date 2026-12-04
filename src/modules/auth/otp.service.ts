@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
+import { randomInt } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SmsService } from '../sms/sms.service';
 
@@ -68,7 +69,7 @@ export class OtpService {
       );
     }
 
-    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const code = String(randomInt(100000, 1000000));
     const codeHash = await bcrypt.hash(code, 8);
     await this.prisma.otpCode.create({
       data: {
@@ -106,15 +107,19 @@ export class OtpService {
     }
     const ok = await bcrypt.compare(code, otp.codeHash);
     if (!ok) {
-      await this.prisma.otpCode.update({
-        where: { id: otp.id },
+      await this.prisma.otpCode.updateMany({
+        where: { id: otp.id, consumedAt: null, attempts: { lt: this.MAX_ATTEMPTS } },
         data: { attempts: { increment: 1 } },
       });
       throw new BadRequestException('کد واردشده اشتباه است.');
     }
-    await this.prisma.otpCode.update({
-      where: { id: otp.id },
+    // مصرف اتمیک: اگر دو درخواست هم‌زمان کد صحیح را ارسال کنند، فقط یکی برنده می‌شود.
+    const consumed = await this.prisma.otpCode.updateMany({
+      where: { id: otp.id, consumedAt: null, expiresAt: { gt: new Date() }, attempts: { lt: this.MAX_ATTEMPTS } },
       data: { consumedAt: new Date() },
     });
+    if (consumed.count !== 1) {
+      throw new BadRequestException('کد نامعتبر یا قبلاً استفاده‌شده است.');
+    }
   }
 }

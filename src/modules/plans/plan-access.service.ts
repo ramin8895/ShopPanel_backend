@@ -106,9 +106,9 @@ export class PlanAccessService {
     try {
       return (await this.get(tenantId)).features.includes(feature);
     } catch (e: any) {
-      // خطای دیتابیس نباید فروشگاه را از کار بیندازد؛ در شک، امکان باز می‌ماند
+      // در خطای زیرساخت، دسترسی ویژگی‌ها باید بسته بماند (fail closed).
       this.logger.error(`plan lookup failed for ${tenantId}: ${e?.message ?? e}`);
-      return true;
+      return false;
     }
   }
 
