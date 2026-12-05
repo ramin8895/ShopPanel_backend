@@ -39,6 +39,7 @@ import { DIGITAL_STOCK } from '../digital/digital.constants';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { isCustomProduct, isPriceOnRequest } from '../../common/utils/catalog-settings';
 import { isPaymentGateway } from '../payments/gateways/gateway.factory';
+import { normalizeStoreBenefits } from '../../common/utils/store-benefits';
 
 /**
  * خطای «موجودی کافی نیست» با شناسه‌ی قلم، تا سبد/تسویه دقیقاً همان قلم را
@@ -229,6 +230,7 @@ export class StorefrontService {
             announcementBgColor: true,
             announcementTextColor: true,
             featuresBarPosition: true,
+            featuresBarItems: true,
             googleSiteVerification: true,
             enamadCode: true,
             zarinpalCode: true,
@@ -297,6 +299,7 @@ export class StorefrontService {
       settings: tenant.settings
         ? {
             ...settings,
+            featuresBarItems: normalizeStoreBenefits((settings as any).featuresBarItems).filter((item) => item.enabled),
             // برند دلخواه فوتر فقط با پلن مجاز؛ بعد از تنزل پلن خودکار به پیش‌فرض برمی‌گردد
             footerBrandText: features.includes('FOOTER_BRAND') ? settings.footerBrandText ?? null : null,
             footerBrandUrl: features.includes('FOOTER_BRAND') ? settings.footerBrandUrl ?? null : null,
