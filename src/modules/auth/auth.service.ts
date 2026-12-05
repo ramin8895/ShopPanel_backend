@@ -170,15 +170,21 @@ export class AuthService {
       } catch {
         /* کد قبلی هنوز معتبر است */
       }
-      return { otpRequired: true, phoneHint: this.maskPhone(user.phone) };
+      return {
+        otpRequired: true,
+        phoneHint: this.maskPhone(user.phone),
+        // ایمیل حسابِ احراز‌شده را برای مرحله دوم برمی‌گردانیم؛
+        // چون کاربر ممکن است در مرحله اول با نام کاربری وارد شده باشد.
+        email: user.email,
+      };
     }
     return this.buildAuthResponse(user);
   }
 
   /** مرحله ۲ ورود با رمز: تأیید کد پیامکی و صدور توکن */
   async verifyLogin(dto: LoginVerifyDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+    const user = await this.prisma.user.findFirst({
+      where: { email: { equals: dto.email.trim(), mode: 'insensitive' } },
     });
     if (!user || !user.phone) {
       throw new UnauthorizedException('اطلاعات ورود نامعتبر است');
