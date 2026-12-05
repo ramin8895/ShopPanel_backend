@@ -5,29 +5,38 @@ const prisma = new PrismaClient();
 
 async function main() {
   // ---- پلن‌های اشتراک ----
-  // سه پلن شروع/رشد/حرفه‌ای هنگام بالا آمدن بک‌اند از روی
-  // src/modules/plans/plans.config.ts ساخته/به‌روز می‌شوند (SubscriptionsService).
-  // این‌جا چیزی ساخته نمی‌شود تا دو منبع متفاوت برای قیمت و امکانات نداشته باشیم.
+  // پلن‌ها توسط Plans/Subscriptions مدیریت می‌شوند و در seed ساخته نمی‌شوند.
 
   // ---- سوپرادمین ----
-  // رمز پیش‌فرض عمداً حذف شده: هر کسی کد/seed را ببیند رمز سوپرادمین را می‌دانست.
-  // قبل از اجرا بگذار:  SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD='<حداقل ۱۲ کاراکتر>'
-  const adminEmail = process.env.SEED_ADMIN_EMAIL;
+  // رمز پیش‌فرض وجود ندارد. در حالت OTP فعال، شماره مدیر نیز الزامی است.
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  const adminPhone = process.env.SEED_ADMIN_PHONE?.trim();
+  const otpEnabled = process.env.OTP_ENABLED !== 'false';
+
   if (!adminEmail || !adminPassword) {
-    throw new Error('SEED_ADMIN_EMAIL و SEED_ADMIN_PASSWORD را ست کن (رمز پیش‌فرض وجود ندارد).');
+    throw new Error('SEED_ADMIN_EMAIL و SEED_ADMIN_PASSWORD را تنظیم کن.');
   }
+  if (otpEnabled && !adminPhone) {
+    throw new Error('برای ورود دومرحله‌ای، SEED_ADMIN_PHONE الزامی است.');
+  }
+  if (adminPhone && !/^09\d{9}$/.test(adminPhone)) {
+    throw new Error('SEED_ADMIN_PHONE باید با قالب 09123456789 باشد.');
+  }
+
   const weak = ['admin@12345', 'password', '12345678', 'admin1234'];
   if (adminPassword.length < 12 || weak.includes(adminPassword.toLowerCase())) {
     throw new Error('رمز سوپرادمین ضعیف است: حداقل ۱۲ کاراکتر و غیرقابل‌حدس.');
   }
+
   const passwordHash = await bcrypt.hash(adminPassword, 12);
   await prisma.user.upsert({
     where: { email: adminEmail },
-    update: {}, // اگر قبلاً ساخته شده رمزش را عوض نمی‌کند
+    update: adminPhone ? { phone: adminPhone } : {},
     create: {
       email: adminEmail,
       passwordHash,
+      phone: adminPhone || null,
       fullName: 'Platform Admin',
       role: 'SUPER_ADMIN',
     },
