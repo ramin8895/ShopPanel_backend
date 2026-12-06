@@ -1490,6 +1490,9 @@ export class StorefrontService {
     if (termsEnabled && dto.purchaseTermsAccepted !== true) {
       throw new BadRequestException('برای ثبت سفارش، پذیرش شرایط خرید فروشگاه الزامی است');
     }
+    if (termsEnabled && dto.purchaseTermsText !== purchaseTerms.purchaseTermsText!.trim()) {
+      throw new BadRequestException('شرایط خرید فروشگاه تغییر کرده است؛ صفحه را تازه‌سازی کنید و دوباره تأیید کنید');
+    }
     const acceptedPurchaseTermsText = termsEnabled ? purchaseTerms!.purchaseTermsText!.trim() : null;
     const purchaseTermsAcceptedAt = termsEnabled ? new Date() : null;
     // درخواست فاکتور رسمی قبل از هر نوشتنی اعتبارسنجی می‌شود
