@@ -15,6 +15,12 @@ import { PrismaService } from '../prisma/prisma.service';
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const NEXCART_HOST = /^https:\/\/([a-z0-9-]+\.)*nexcart\.ir$/i;
 
+const TRUSTED_ORIGINS = new Set([
+  'https://admin.lumieris.ir',
+  'https://lumieris.ir',
+  'https://www.lumieris.ir',
+]);
+
 export type CorsOriginFn = (
   origin: string | undefined,
   callback: (err: Error | null, allow?: boolean) => void,
@@ -55,6 +61,10 @@ export function createCorsOriginChecker(prisma: PrismaService): CorsOriginFn {
   return (origin, callback) => {
     // درخواست بدون Origin: curl، سرور به سرور، وب‌هوک درگاه پرداخت
     if (!origin) return callback(null, true);
+
+    if (TRUSTED_ORIGINS.has(origin.toLowerCase())) {
+      return callback(null, true);
+    }
 
     if (NEXCART_HOST.test(origin)) return callback(null, true);
 
