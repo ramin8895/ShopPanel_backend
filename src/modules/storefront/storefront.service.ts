@@ -1481,6 +1481,17 @@ export class StorefrontService {
     if (!dto.items?.length) {
       throw new BadRequestException('سبد خرید خالی است');
     }
+    // پذیرش شرایط خرید در سمت سرور الزامی است؛ متن سفارش snapshot می‌شود تا تغییرات بعدی فروشنده تاریخچه را عوض نکند.
+    const purchaseTerms = await this.prisma.storeSettings.findUnique({
+      where: { tenantId },
+      select: { purchaseTermsEnabled: true, purchaseTermsText: true },
+    });
+    const termsEnabled = !!purchaseTerms?.purchaseTermsEnabled && !!purchaseTerms.purchaseTermsText?.trim();
+    if (termsEnabled && dto.purchaseTermsAccepted !== true) {
+      throw new BadRequestException('برای ثبت سفارش، پذیرش شرایط خرید فروشگاه الزامی است');
+    }
+    const acceptedPurchaseTermsText = termsEnabled ? purchaseTerms!.purchaseTermsText!.trim() : null;
+    const purchaseTermsAcceptedAt = termsEnabled ? new Date() : null;
     // درخواست فاکتور رسمی قبل از هر نوشتنی اعتبارسنجی می‌شود
     const invoiceRequest = await this.invoices.checkoutRequest(tenantId, dto.invoice);
 
@@ -1790,6 +1801,8 @@ export class StorefrontService {
           stockApplied: reserveNow,
           shippingAddress: addressJson,
           notes: dto.notes,
+          purchaseTermsText: acceptedPurchaseTermsText,
+          purchaseTermsAcceptedAt,
           ...(invoiceRequest
             ? { invoiceRequest: invoiceRequest as any, invoiceRequestedAt: new Date() }
             : {}),
