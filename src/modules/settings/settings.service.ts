@@ -124,10 +124,16 @@ export class SettingsService {
       if (text.length > 10000) throw new BadRequestException('متن شرایط خرید نباید بیشتر از ۱۰۰۰۰ نویسه باشد');
       settings.purchaseTermsText = text || null;
     }
-    if (settings.purchaseTermsEnabled === true) {
-      const current = await this.prisma.storeSettings.findUnique({ where: { tenantId }, select: { purchaseTermsText: true } });
+    if (settings.purchaseTermsEnabled !== undefined || settings.purchaseTermsText !== undefined) {
+      const current = await this.prisma.storeSettings.findUnique({
+        where: { tenantId },
+        select: { purchaseTermsEnabled: true, purchaseTermsText: true },
+      });
+      const enabled = settings.purchaseTermsEnabled ?? current?.purchaseTermsEnabled ?? false;
       const text = settings.purchaseTermsText !== undefined ? settings.purchaseTermsText : current?.purchaseTermsText;
-      if (!text) throw new BadRequestException('برای فعال‌کردن شرایط خرید، ابتدا متن آن را وارد کنید');
+      if (enabled && !String(text ?? '').trim()) {
+        throw new BadRequestException('برای فعال‌بودن شرایط خرید، متن آن را وارد کنید یا نمایش را خاموش کنید');
+      }
     }
 
     // برند فوتر: نرمال‌سازی + فقط پلن‌های دارای FOOTER_BRAND (پاک‌کردن همیشه مجاز است)
