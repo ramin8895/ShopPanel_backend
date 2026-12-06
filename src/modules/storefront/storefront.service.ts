@@ -1481,20 +1481,8 @@ export class StorefrontService {
     if (!dto.items?.length) {
       throw new BadRequestException('سبد خرید خالی است');
     }
-    // پذیرش شرایط خرید در سمت سرور الزامی است؛ متن سفارش snapshot می‌شود تا تغییرات بعدی فروشنده تاریخچه را عوض نکند.
-    const purchaseTerms = await this.prisma.storeSettings.findUnique({
-      where: { tenantId },
-      select: { purchaseTermsEnabled: true, purchaseTermsText: true },
-    });
-    const termsEnabled = !!purchaseTerms?.purchaseTermsEnabled && !!purchaseTerms.purchaseTermsText?.trim();
-    if (termsEnabled && dto.purchaseTermsAccepted !== true) {
-      throw new BadRequestException('برای ثبت سفارش، پذیرش شرایط خرید فروشگاه الزامی است');
-    }
-    if (termsEnabled && dto.purchaseTermsText !== purchaseTerms.purchaseTermsText!.trim()) {
-      throw new BadRequestException('شرایط خرید فروشگاه تغییر کرده است؛ صفحه را تازه‌سازی کنید و دوباره تأیید کنید');
-    }
-    const acceptedPurchaseTermsText = termsEnabled ? purchaseTerms!.purchaseTermsText!.trim() : null;
-    const purchaseTermsAcceptedAt = termsEnabled ? new Date() : null;
+    // شرایط خرید داخل تراکنش نهایی و با قفل Serializable خوانده می‌شود؛
+    // بنابراین تغییر هم‌زمان تنظیمات فروشگاه نمی‌تواند snapshot قدیمی بسازد.
     // درخواست فاکتور رسمی قبل از هر نوشتنی اعتبارسنجی می‌شود
     const invoiceRequest = await this.invoices.checkoutRequest(tenantId, dto.invoice);
 
@@ -1784,6 +1772,31 @@ export class StorefrontService {
     // ساخت سفارش + اقلام در یک تراکنش
     const order = await this.prisma
       .$transaction(async (tx) => {
+      // این خواندن باید در همان تراکنشی باشد که سفارش را می‌سازد.
+      // Serializable باعث می‌شود تغییر هم‌زمان شرایط خرید توسط فروشنده،
+      // تراکنش سفارش را abort کند؛ در نتیجه متن قدیمی ثبت نخواهد شد.
+      const purchaseTerms = await tx.storeSettings.findUnique({
+        where: { tenantId },
+        select: { purchaseTermsEnabled: true, purchaseTermsText: true },
+      });
+      const termsEnabled =
+        !!purchaseTerms?.purchaseTermsEnabled && !!purchaseTerms.purchaseTermsText?.trim();
+      if (termsEnabled && dto.purchaseTermsAccepted !== true) {
+        throw new BadRequestException('برای ثبت سفارش، پذیرش شرایط خرید فروشگاه الزامی است');
+      }
+      if (
+        termsEnabled &&
+        dto.purchaseTermsText !== purchaseTerms.purchaseTermsText!.trim()
+      ) {
+        throw new BadRequestException(
+          'شرایط خرید فروشگاه تغییر کرده است؛ صفحه را تازه‌سازی کنید و دوباره تأیید کنید',
+        );
+      }
+      const acceptedPurchaseTermsText = termsEnabled
+        ? purchaseTerms!.purchaseTermsText!.trim()
+        : null;
+      const purchaseTermsAcceptedAt = termsEnabled ? new Date() : null;
+
       const created = await tx.order.create({
         data: {
           tenantId,
@@ -1871,7 +1884,7 @@ export class StorefrontService {
       }
 
       return created;
-    })
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
       .catch(async (e) => {
         if (e instanceof OutOfStockError) {
           // همین لحظه کسی آخرین عدد را برد → کدام قلم و چند عدد مانده
@@ -1885,6 +1898,14 @@ export class StorefrontService {
             e.line.productId,
             e.line.variantId,
             fresh?.stock ?? 0,
+          );
+        }
+        if (
+          e instanceof Prisma.PrismaClientKnownRequestError &&
+          e.code === 'P2034'
+        ) {
+          throw new ConflictException(
+            'اطلاعات سفارش هم‌زمان تغییر کرده است؛ صفحه تسویه را تازه‌سازی و دوباره تلاش کنید',
           );
         }
         throw e;
