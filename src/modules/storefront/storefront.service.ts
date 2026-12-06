@@ -1772,13 +1772,21 @@ export class StorefrontService {
     // ساخت سفارش + اقلام در یک تراکنش
     const order = await this.prisma
       .$transaction(async (tx) => {
-      // این خواندن باید در همان تراکنشی باشد که سفارش را می‌سازد.
-      // Serializable باعث می‌شود تغییر هم‌زمان شرایط خرید توسط فروشنده،
-      // تراکنش سفارش را abort کند؛ در نتیجه متن قدیمی ثبت نخواهد شد.
-      const purchaseTerms = await tx.storeSettings.findUnique({
+      // ردیف تنظیمات را قفل می‌کنیم تا ویرایش هم‌زمان فروشنده تا پایان
+      // ثبت سفارش منتظر بماند. اگر ردیف قدیمی وجود نداشته باشد، با مقادیر
+      // پیش‌فرض ساخته می‌شود؛ upsert و قفل در همین تراکنش انجام می‌شوند.
+      await tx.storeSettings.upsert({
         where: { tenantId },
-        select: { purchaseTermsEnabled: true, purchaseTermsText: true },
+        create: { tenantId },
+        update: {},
       });
+      const purchaseTermsRows = await tx.$queryRaw<
+        Array<{ purchaseTermsEnabled: boolean; purchaseTermsText: string | null }>
+      >`SELECT "purchaseTermsEnabled", "purchaseTermsText"
+        FROM "StoreSettings"
+        WHERE "tenantId" = ${tenantId}
+        FOR UPDATE`;
+      const purchaseTerms = purchaseTermsRows[0];
       const termsEnabled =
         !!purchaseTerms?.purchaseTermsEnabled && !!purchaseTerms.purchaseTermsText?.trim();
       if (termsEnabled && dto.purchaseTermsAccepted !== true) {
@@ -1884,7 +1892,7 @@ export class StorefrontService {
       }
 
       return created;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    })
       .catch(async (e) => {
         if (e instanceof OutOfStockError) {
           // همین لحظه کسی آخرین عدد را برد → کدام قلم و چند عدد مانده
@@ -1898,14 +1906,6 @@ export class StorefrontService {
             e.line.productId,
             e.line.variantId,
             fresh?.stock ?? 0,
-          );
-        }
-        if (
-          e instanceof Prisma.PrismaClientKnownRequestError &&
-          e.code === 'P2034'
-        ) {
-          throw new ConflictException(
-            'اطلاعات سفارش هم‌زمان تغییر کرده است؛ صفحه تسویه را تازه‌سازی و دوباره تلاش کنید',
           );
         }
         throw e;
