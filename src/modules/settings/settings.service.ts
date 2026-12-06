@@ -119,6 +119,17 @@ export class SettingsService {
       settings.returnPolicyText = t || null;
     }
 
+    if (settings.purchaseTermsText !== undefined) {
+      const text = String(settings.purchaseTermsText ?? '').trim();
+      if (text.length > 10000) throw new BadRequestException('متن شرایط خرید نباید بیشتر از ۱۰۰۰۰ نویسه باشد');
+      settings.purchaseTermsText = text || null;
+    }
+    if (settings.purchaseTermsEnabled === true) {
+      const current = await this.prisma.storeSettings.findUnique({ where: { tenantId }, select: { purchaseTermsText: true } });
+      const text = settings.purchaseTermsText !== undefined ? settings.purchaseTermsText : current?.purchaseTermsText;
+      if (!text) throw new BadRequestException('برای فعال‌کردن شرایط خرید، ابتدا متن آن را وارد کنید');
+    }
+
     // برند فوتر: نرمال‌سازی + فقط پلن‌های دارای FOOTER_BRAND (پاک‌کردن همیشه مجاز است)
     if (
       settings.footerBrandText !== undefined ||
