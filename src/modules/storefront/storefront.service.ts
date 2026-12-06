@@ -540,7 +540,7 @@ export class StorefrontService {
       }),
       this.prisma.storeSettings.findUnique({
         where: { tenantId },
-        select: { taxPercent: true },
+        select: { taxPercent: true, purchaseTermsEnabled: true, purchaseTermsText: true },
       }),
     ]);
     const [onlineGateways, torobpay, digipay, snappay, cardToCard, invoice] = await Promise.all([
@@ -559,6 +559,10 @@ export class StorefrontService {
         return { ...m, costLabel: c.label, payOnDelivery: c.payOnDelivery };
       }),
       taxPercent: settings?.taxPercent ?? 0,
+      purchaseTerms: {
+        enabled: !!settings?.purchaseTermsEnabled && !!settings?.purchaseTermsText?.trim(),
+        text: settings?.purchaseTermsEnabled ? settings.purchaseTermsText ?? '' : '',
+      },
       // فاکتور رسمی: آیا گزینه‌ی «فاکتور رسمی می‌خواهم» در تسویه نمایش داده شود
       invoice,
       // درگاه‌های قابل انتخاب. ترب‌پی فقط وقتی نمایش داده شود که
