@@ -1481,7 +1481,7 @@ export class StorefrontService {
     if (!dto.items?.length) {
       throw new BadRequestException('سبد خرید خالی است');
     }
-    // شرایط خرید داخل تراکنش نهایی و با قفل Serializable خوانده می‌شود؛
+    // شرایط خرید داخل تراکنش نهایی و زیر قفل مشترک ردیف Tenant خوانده می‌شود؛
     // بنابراین تغییر هم‌زمان تنظیمات فروشگاه نمی‌تواند snapshot قدیمی بسازد.
     // درخواست فاکتور رسمی قبل از هر نوشتنی اعتبارسنجی می‌شود
     const invoiceRequest = await this.invoices.checkoutRequest(tenantId, dto.invoice);
