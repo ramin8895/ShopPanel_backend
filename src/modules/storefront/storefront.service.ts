@@ -1772,21 +1772,16 @@ export class StorefrontService {
     // ساخت سفارش + اقلام در یک تراکنش
     const order = await this.prisma
       .$transaction(async (tx) => {
-      // ردیف تنظیمات را قفل می‌کنیم تا ویرایش هم‌زمان فروشنده تا پایان
-      // ثبت سفارش منتظر بماند. اگر ردیف قدیمی وجود نداشته باشد، با مقادیر
-      // پیش‌فرض ساخته می‌شود؛ upsert و قفل در همین تراکنش انجام می‌شوند.
-      await tx.storeSettings.upsert({
-        where: { tenantId },
-        create: { tenantId },
-        update: {},
-      });
-      const purchaseTermsRows = await tx.$queryRaw<
-        Array<{ purchaseTermsEnabled: boolean; purchaseTermsText: string | null }>
-      >`SELECT "purchaseTermsEnabled", "purchaseTermsText"
-        FROM "StoreSettings"
-        WHERE "tenantId" = ${tenantId}
+      // قفل ردیف Tenant مشترک بین ثبت سفارش و ذخیره‌ی تنظیمات؛
+      // این قفل حتی برای فروشگاه‌هایی که هنوز StoreSettings ندارند هم وجود دارد.
+      await tx.$queryRaw<Array<{ id: string }>>`SELECT "id"
+        FROM "Tenant"
+        WHERE "id" = ${tenantId}
         FOR UPDATE`;
-      const purchaseTerms = purchaseTermsRows[0];
+      const purchaseTerms = await tx.storeSettings.findUnique({
+        where: { tenantId },
+        select: { purchaseTermsEnabled: true, purchaseTermsText: true },
+      });
       const termsEnabled =
         !!purchaseTerms?.purchaseTermsEnabled && !!purchaseTerms.purchaseTermsText?.trim();
       if (termsEnabled && dto.purchaseTermsAccepted !== true) {
