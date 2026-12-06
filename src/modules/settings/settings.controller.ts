@@ -50,6 +50,8 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() metaDescription?: string;
   @IsOptional() @IsString() announcement?: string;
   @IsOptional() @IsBoolean() returnPolicyEnabled?: boolean;
+  @IsOptional() @IsBoolean() purchaseTermsEnabled?: boolean;
+  @IsOptional() @IsString() @MaxLength(10000) purchaseTermsText?: string;
   // آمار بازدید در ویترین: تعداد بازدید صفحه / تعداد بازدیدکننده‌ی آنلاین
   @IsOptional() @IsBoolean() showPageViews?: boolean;
   @IsOptional() @IsBoolean() showLiveVisitors?: boolean;
