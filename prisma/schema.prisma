@@ -626,6 +626,9 @@ model Order {
   shippingCost       Decimal       @default(0) @db.Decimal(12, 0) // هزینه‌ی ارسال
   // پس‌کرایه: هزینه‌ی ارسال آنلاین گرفته نشده و هنگام تحویل از مشتری دریافت می‌شود
   shippingOnDelivery Boolean       @default(false)
+  /// نسخه‌ی شرایط خریدی که مشتری هنگام ثبت سفارش پذیرفته است
+  purchaseTermsText       String?
+  purchaseTermsAcceptedAt DateTime?
   // false = همه‌ی اقلام فایلی‌اند (بدون آدرس و ارسال)
   requiresShipping   Boolean       @default(true)
   // قلم ساخت سفارشی دارد (فیلتر «منتظر طرح» و یادآوری خودکار)
@@ -728,6 +731,9 @@ model StoreSettings {
   /// یادداشت «شرایط بازگشت کالا» در صفحه‌ی محصول؛ متن خالی = متن پیش‌فرض
   returnPolicyEnabled    Boolean  @default(false)
   returnPolicyText       String?
+  /// شرایط خرید نمایش‌داده‌شده در مرحله‌ی تسویه
+  purchaseTermsEnabled    Boolean  @default(false)
+  purchaseTermsText       String?
   announcementImageUrl   String? // تصویر/گیف نوار اعلان (مسیر /uploads/... یا https) — برای همه‌ی پلن‌ها
   announcementBgColor    String? // رنگ پس‌زمینه‌ی نوار اعلان (#RRGGBB) — خالی = رنگ پیش‌فرض قالب
   /// جای نوار «ویژگی‌ها» (ارسال سریع، ضمانت اصالت…) در صفحه‌ی اصلی: top | bottom | hidden

@@ -71,6 +71,15 @@ export class CreateStorefrontOrderDto {
   @IsString()
   notes?: string;
 
+  /** مشتری باید در صورت فعال بودن شرایط خرید آن را بپذیرد. */
+  @IsOptional()
+  @IsBoolean()
+  purchaseTermsAccepted?: boolean;
+  @IsOptional()
+  @IsString()
+  @MaxLength(10000)
+  purchaseTermsText?: string;
+
   @IsOptional()
   @IsInt()
   @Min(0)

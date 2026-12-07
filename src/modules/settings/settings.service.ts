@@ -119,6 +119,23 @@ export class SettingsService {
       settings.returnPolicyText = t || null;
     }
 
+    if (settings.purchaseTermsText !== undefined) {
+      const text = String(settings.purchaseTermsText ?? '').trim();
+      if (text.length > 10000) throw new BadRequestException('متن شرایط خرید نباید بیشتر از ۱۰۰۰۰ نویسه باشد');
+      settings.purchaseTermsText = text || null;
+    }
+    if (settings.purchaseTermsEnabled !== undefined || settings.purchaseTermsText !== undefined) {
+      const current = await this.prisma.storeSettings.findUnique({
+        where: { tenantId },
+        select: { purchaseTermsEnabled: true, purchaseTermsText: true },
+      });
+      const enabled = settings.purchaseTermsEnabled ?? current?.purchaseTermsEnabled ?? false;
+      const text = settings.purchaseTermsText !== undefined ? settings.purchaseTermsText : current?.purchaseTermsText;
+      if (enabled && !String(text ?? '').trim()) {
+        throw new BadRequestException('برای فعال‌بودن شرایط خرید، متن آن را وارد کنید یا نمایش را خاموش کنید');
+      }
+    }
+
     // برند فوتر: نرمال‌سازی + فقط پلن‌های دارای FOOTER_BRAND (پاک‌کردن همیشه مجاز است)
     if (
       settings.footerBrandText !== undefined ||
@@ -192,23 +209,31 @@ export class SettingsService {
       }
     }
 
-    const [tenant, saved] = await this.prisma.$transaction([
-      name !== undefined
-        ? this.prisma.tenant.update({
+    const { tenant, saved } = await this.prisma.$transaction(async (tx) => {
+      // هم‌قفل با StorefrontService.createOrder: ویرایش شرایط خرید نمی‌تواند
+      // وسط ثبت سفارش از قفل عبور کند و snapshot قدیمی ایجاد کند.
+      await tx.$queryRaw<Array<{ id: string }>>`SELECT "id"
+        FROM "Tenant"
+        WHERE "id" = ${tenantId}
+        FOR UPDATE`;
+
+      const tenant = name !== undefined
+        ? await tx.tenant.update({
             where: { id: tenantId },
             data: { name: String(name).trim() },
             select: { name: true },
           })
-        : this.prisma.tenant.findUnique({
+        : await tx.tenant.findUnique({
             where: { id: tenantId },
             select: { name: true },
-          }),
-      this.prisma.storeSettings.upsert({
+          });
+      const saved = await tx.storeSettings.upsert({
         where: { tenantId },
         create: { tenantId, ...settings },
         update: settings,
-      }),
-    ]);
+      });
+      return { tenant, saved };
+    });
 
     this.customOrders.invalidateCatalog(tenantId);
     this.pageStats.invalidate(tenantId);

@@ -540,7 +540,7 @@ export class StorefrontService {
       }),
       this.prisma.storeSettings.findUnique({
         where: { tenantId },
-        select: { taxPercent: true },
+        select: { taxPercent: true, purchaseTermsEnabled: true, purchaseTermsText: true },
       }),
     ]);
     const [onlineGateways, torobpay, digipay, snappay, cardToCard, invoice] = await Promise.all([
@@ -559,6 +559,10 @@ export class StorefrontService {
         return { ...m, costLabel: c.label, payOnDelivery: c.payOnDelivery };
       }),
       taxPercent: settings?.taxPercent ?? 0,
+      purchaseTerms: {
+        enabled: !!settings?.purchaseTermsEnabled && !!settings?.purchaseTermsText?.trim(),
+        text: settings?.purchaseTermsEnabled ? settings.purchaseTermsText ?? '' : '',
+      },
       // فاکتور رسمی: آیا گزینه‌ی «فاکتور رسمی می‌خواهم» در تسویه نمایش داده شود
       invoice,
       // درگاه‌های قابل انتخاب. ترب‌پی فقط وقتی نمایش داده شود که
@@ -1477,6 +1481,8 @@ export class StorefrontService {
     if (!dto.items?.length) {
       throw new BadRequestException('سبد خرید خالی است');
     }
+    // شرایط خرید داخل تراکنش نهایی و زیر قفل مشترک ردیف Tenant خوانده می‌شود؛
+    // بنابراین تغییر هم‌زمان تنظیمات فروشگاه نمی‌تواند snapshot قدیمی بسازد.
     // درخواست فاکتور رسمی قبل از هر نوشتنی اعتبارسنجی می‌شود
     const invoiceRequest = await this.invoices.checkoutRequest(tenantId, dto.invoice);
 
@@ -1766,6 +1772,34 @@ export class StorefrontService {
     // ساخت سفارش + اقلام در یک تراکنش
     const order = await this.prisma
       .$transaction(async (tx) => {
+      // قفل ردیف Tenant مشترک بین ثبت سفارش و ذخیره‌ی تنظیمات؛
+      // این قفل حتی برای فروشگاه‌هایی که هنوز StoreSettings ندارند هم وجود دارد.
+      await tx.$queryRaw<Array<{ id: string }>>`SELECT "id"
+        FROM "Tenant"
+        WHERE "id" = ${tenantId}
+        FOR UPDATE`;
+      const purchaseTerms = await tx.storeSettings.findUnique({
+        where: { tenantId },
+        select: { purchaseTermsEnabled: true, purchaseTermsText: true },
+      });
+      const termsEnabled =
+        !!purchaseTerms?.purchaseTermsEnabled && !!purchaseTerms.purchaseTermsText?.trim();
+      if (termsEnabled && dto.purchaseTermsAccepted !== true) {
+        throw new BadRequestException('برای ثبت سفارش، پذیرش شرایط خرید فروشگاه الزامی است');
+      }
+      if (
+        termsEnabled &&
+        dto.purchaseTermsText !== purchaseTerms.purchaseTermsText!.trim()
+      ) {
+        throw new BadRequestException(
+          'شرایط خرید فروشگاه تغییر کرده است؛ صفحه را تازه‌سازی کنید و دوباره تأیید کنید',
+        );
+      }
+      const acceptedPurchaseTermsText = termsEnabled
+        ? purchaseTerms!.purchaseTermsText!.trim()
+        : null;
+      const purchaseTermsAcceptedAt = termsEnabled ? new Date() : null;
+
       const created = await tx.order.create({
         data: {
           tenantId,
@@ -1786,6 +1820,8 @@ export class StorefrontService {
           stockApplied: reserveNow,
           shippingAddress: addressJson,
           notes: dto.notes,
+          purchaseTermsText: acceptedPurchaseTermsText,
+          purchaseTermsAcceptedAt,
           ...(invoiceRequest
             ? { invoiceRequest: invoiceRequest as any, invoiceRequestedAt: new Date() }
             : {}),
