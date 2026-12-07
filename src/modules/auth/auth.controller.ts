@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { IsNotEmpty, IsString } from 'class-validator';
 import { AuthService } from './auth.service';
 import { ImpersonationService } from './impersonation.service';
-import { CompleteCredentialsDto, LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
+import { CompleteCredentialsDto, GoogleLinkVerifyDto, GoogleLoginDto, LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
 import {
   Public,
   NoImpersonation,
@@ -62,6 +62,41 @@ export class AuthController {
       throw new ForbiddenException('این عملیات فقط برای حساب فروشنده مجاز است');
     }
     return this.authService.completeCredentials(user.userId, dto);
+  }
+
+  // ---------- اتصال گوگل به حساب فروشنده واردشده ----------
+
+  @NoImpersonation()
+  @Throttle(PHONE_START_LIMIT)
+  @Post('google/link/request')
+  googleLinkRequest(@CurrentUser() user: AuthUser) {
+    if (user.role !== 'OWNER') {
+      throw new ForbiddenException('این عملیات فقط برای حساب فروشنده مجاز است');
+    }
+
+    return this.authService.googleLinkRequest(user.userId);
+  }
+
+  @NoImpersonation()
+  @Throttle(LOGIN_LIMIT)
+  @Post('google/link/verify')
+  googleLinkVerify(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: GoogleLinkVerifyDto,
+  ) {
+    if (user.role !== 'OWNER') {
+      throw new ForbiddenException('این عملیات فقط برای حساب فروشنده مجاز است');
+    }
+
+    return this.authService.googleLinkVerify(user.userId, dto);
+  }
+
+  // ---------- ورود با گوگل فروشنده ----------
+  @Public()
+  @Throttle(LOGIN_LIMIT)
+  @Post('google')
+  googleLogin(@Body() dto: GoogleLoginDto) {
+    return this.authService.googleLogin(dto);
   }
 
   // ---------- ورود با ایمیل/نام کاربری + رمز (سوپرادمین با OTP دومرحله‌ای) ----------

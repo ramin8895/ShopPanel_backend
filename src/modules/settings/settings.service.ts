@@ -399,12 +399,28 @@ export class SettingsService {
     };
   }
 
-  /** پروفایل کاربر */
-  getProfile(userId: string) {
-    return this.prisma.user.findUnique({
+  /** پروفایل کاربر، همراه با وضعیت اتصال حساب گوگل */
+  async getProfile(userId: string) {
+    const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, fullName: true, phone: true, role: true },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        phone: true,
+        role: true,
+        googleSubject: true,
+      },
     });
+
+    if (!user) return null;
+
+    const { googleSubject, ...profile } = user;
+
+    return {
+      ...profile,
+      googleLinked: Boolean(googleSubject),
+    };
   }
 
   updateProfile(userId: string, data: { fullName?: string; phone?: string }) {

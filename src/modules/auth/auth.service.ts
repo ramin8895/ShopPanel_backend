@@ -9,9 +9,10 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CompleteCredentialsDto, LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
+import { CompleteCredentialsDto, GoogleLinkVerifyDto, GoogleLoginDto, LoginDto, LoginVerifyDto, PhoneStartDto, PhoneVerifyDto } from './dto/auth.dto';
 import { OtpService, normalizePhone } from './otp.service';
 import { sellerPlaceholderEmail } from '../../common/utils/seller-email';
+import { OAuth2Client } from 'google-auth-library';
 
 const IRAN_MOBILE = /^09\d{9}$/;
 /** پیام مشترک وقتی فروشنده سراغ ورود با ایمیل/رمز می‌رود */
@@ -225,10 +226,177 @@ export class AuthService {
     return this.buildAuthResponse(user);
   }
 
-  /**
-   * تمدید توکن: پنل هنگام ورود به داشبورد صدایش می‌زند تا اگر کاربر فعال است،
-   * اعتبار یک‌ماهه از نو شروع شود و هیچ‌وقت مجبور به ورود دوباره نشود.
-   */
+  /** درخواست کد تأیید برای اتصال حساب گوگل فروشنده */
+  async googleLinkRequest(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        role: true,
+        phone: true,
+        googleSubject: true,
+      },
+    });
+
+    if (!user || user.role !== 'OWNER') {
+      throw new ForbiddenException('این عملیات فقط برای حساب فروشنده مجاز است');
+    }
+
+    if (!user.phone) {
+      throw new BadRequestException('برای اتصال گوگل ابتدا باید شماره موبایل داشته باشید');
+    }
+
+    if (user.googleSubject) {
+      throw new BadRequestException('یک حساب گوگل از قبل به حساب شما متصل است');
+    }
+
+    await this.otp.send(user.phone, 'GOOGLE_LINK');
+
+    return {
+      sent: true,
+      phoneHint: this.maskPhone(user.phone),
+    };
+  }
+
+  /** تأیید مالکیت موبایل و اتصال Google Subject به حساب فعلی */
+  async googleLinkVerify(userId: string, dto: GoogleLinkVerifyDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        role: true,
+        phone: true,
+        googleSubject: true,
+      },
+    });
+
+    if (!user || user.role !== 'OWNER') {
+      throw new ForbiddenException('این عملیات فقط برای حساب فروشنده مجاز است');
+    }
+
+    if (!user.phone) {
+      throw new BadRequestException('شماره موبایل حساب ثبت نشده است');
+    }
+
+    if (user.googleSubject) {
+      throw new BadRequestException('یک حساب گوگل از قبل به حساب شما متصل است');
+    }
+
+    const clientId = this.config.get<string>('GOOGLE_CLIENT_ID');
+
+    if (!clientId) {
+      throw new UnauthorizedException('اتصال گوگل در حال حاضر فعال نیست');
+    }
+
+    let payload: {
+      sub?: string;
+      email?: string;
+      email_verified?: boolean;
+    } | undefined;
+
+    try {
+      const ticket = await new OAuth2Client().verifyIdToken({
+        idToken: dto.idToken,
+        audience: clientId,
+      });
+
+      payload = ticket.getPayload();
+    } catch {
+      throw new UnauthorizedException('توکن گوگل معتبر نیست');
+    }
+
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      throw new UnauthorizedException('ایمیل حساب گوگل تأیید نشده است');
+    }
+
+    const existingLink = await this.prisma.user.findUnique({
+      where: { googleSubject: payload.sub },
+      select: { id: true },
+    });
+
+    if (existingLink) {
+      throw new BadRequestException('این حساب گوگل قبلاً به یک حساب فروشنده متصل شده است');
+    }
+
+    // کد فقط پس از اعتبارسنجی Google ID Token مصرف می‌شود.
+    await this.otp.verify(user.phone, dto.code, 'GOOGLE_LINK');
+
+    try {
+      const result = await this.prisma.user.updateMany({
+        where: {
+          id: userId,
+          role: 'OWNER',
+          googleSubject: null,
+        },
+        data: {
+          googleSubject: payload.sub,
+        },
+      });
+
+      if (result.count !== 1) {
+        throw new BadRequestException(
+          'وضعیت حساب تغییر کرده است؛ اتصال گوگل انجام نشد',
+        );
+      }
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'P2002'
+      ) {
+        throw new BadRequestException(
+          'این حساب گوگل قبلاً به حساب دیگری متصل شده است',
+        );
+      }
+
+      throw error;
+    }
+
+    return { linked: true };
+  }
+
+  /** ورود فروشنده با Google ID Token و اتصال به حساب موجود */
+  async googleLogin(dto: GoogleLoginDto) {
+    const clientId = this.config.get<string>('GOOGLE_CLIENT_ID');
+
+    if (!clientId) {
+      throw new UnauthorizedException('ورود با گوگل در حال حاضر فعال نیست');
+    }
+
+    let payload: { sub?: string; email?: string; email_verified?: boolean } | undefined;
+
+    try {
+      const ticket = await new OAuth2Client().verifyIdToken({
+        idToken: dto.idToken,
+        audience: clientId,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw new UnauthorizedException('توکن گوگل معتبر نیست');
+    }
+
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      throw new UnauthorizedException('ایمیل حساب گوگل تأیید نشده است');
+    }
+
+    const linkedUser = await this.prisma.user.findUnique({
+      where: { googleSubject: payload.sub },
+    });
+
+    if (!linkedUser) {
+      throw new UnauthorizedException(
+        'این حساب گوگل هنوز به حساب فروشنده‌ای متصل نشده است؛ ابتدا از داخل پنل فروشنده آن را متصل کنید',
+      );
+    }
+
+    if (linkedUser.role !== 'OWNER') {
+      throw new UnauthorizedException('این حساب مجاز به ورود فروشنده نیست');
+    }
+
+    return this.buildAuthResponse(linkedUser);
+  }
+
   async refresh(userId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {

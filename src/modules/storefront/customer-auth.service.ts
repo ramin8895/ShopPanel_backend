@@ -97,10 +97,17 @@ export class CustomerAuthService {
       }),
       this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }),
     ]);
+    const storeName = tenant?.name?.trim() || 'نکس کارت';
+
     await this.otp.send(
       phone,
       customer ? 'LOGIN' : 'REGISTER',
-      tenant?.name?.trim() || 'نکس کارت',
+      storeName,
+      {
+        ttlMs: OtpService.CUSTOMER_LOGIN_TTL_MS,
+        plainTextMessage: (code) =>
+          `کد ورود شما به فروشگاه ${storeName}: ${code}`,
+      },
     );
     return { sent: true };
   }

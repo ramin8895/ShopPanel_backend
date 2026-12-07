@@ -71,3 +71,22 @@ export class PhoneVerifyDto {
   @MaxLength(80)
   fullName?: string;
 }
+
+
+/** ورود فروشنده با Google ID Token */
+export class GoogleLoginDto {
+  @IsString()
+  @IsNotEmpty()
+  idToken: string;
+}
+
+/** تأیید اتصال حساب گوگل فروشنده پس از احراز شماره موبایل */
+export class GoogleLinkVerifyDto {
+  @IsString()
+  @Length(6, 6, { message: 'کد تأیید باید ۶ رقم باشد' })
+  code: string;
+
+  @IsString()
+  @IsNotEmpty()
+  idToken: string;
+}
