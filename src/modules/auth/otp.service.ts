@@ -4,7 +4,12 @@ import { randomInt } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SmsService } from '../sms/sms.service';
 
-type OtpPurpose = 'LOGIN' | 'REGISTER' | 'RESET';
+type OtpPurpose = 'LOGIN' | 'REGISTER' | 'RESET' | 'GOOGLE_LINK';
+
+export interface OtpSendOptions {
+  ttlMs?: number;
+  plainTextMessage?: (code: string) => string;
+}
 
 /** نرمال‌سازی شماره‌ی موبایل ایران به فرمت 09xxxxxxxxx */
 export function normalizePhone(raw: string): string {
@@ -24,6 +29,7 @@ const IRAN_MOBILE = /^09\d{9}$/;
  */
 @Injectable()
 export class OtpService {
+  static readonly CUSTOMER_LOGIN_TTL_MS = 5 * 60 * 1000;
   private readonly logger = new Logger('OtpService');
   private readonly TTL_MS = 2 * 60 * 1000;
   private readonly RESEND_MS = 60 * 1000;
@@ -42,6 +48,7 @@ export class OtpService {
     phone: string,
     purpose: OtpPurpose,
     senderName = 'نکس کارت',
+    options: OtpSendOptions = {},
   ): Promise<void> {
     if (!IRAN_MOBILE.test(phone)) {
       throw new BadRequestException('شماره موبایل معتبر نیست.');
@@ -75,17 +82,32 @@ export class OtpService {
 
     const code = String(randomInt(100000, 1000000));
     const codeHash = await bcrypt.hash(code, 8);
-    await this.prisma.otpCode.create({
+    const otpRecord = await this.prisma.otpCode.create({
       data: {
         phone,
         purpose,
         codeHash,
-        expiresAt: new Date(Date.now() + this.TTL_MS),
+        expiresAt: new Date(Date.now() + (options.ttlMs ?? this.TTL_MS)),
       },
     });
 
-    // اگر الگوی OTP تنظیم شده باشد با pattern می‌رود، وگرنه متن ساده
-    await this.sms.sendOtp(phone, code, senderName);
+    if (options.plainTextMessage) {
+      const result = await this.sms.sendResult(
+        phone,
+        options.plainTextMessage(code),
+      );
+
+      if (!result.ok) {
+        await this.prisma.otpCode.deleteMany({
+          where: { id: otpRecord.id },
+        });
+        throw new BadRequestException(
+          'ارسال پیامک کد ورود انجام نشد؛ لطفاً کمی بعد دوباره تلاش کنید.',
+        );
+      }
+    } else {
+      await this.sms.sendOtp(phone, code, senderName);
+    }
     // در حالت توسعه (SMS_PROVIDER=log) کد در لاگ سرور دیده می‌شود.
     this.logger.log(`OTP ${purpose} for ${phone} generated`);
   }

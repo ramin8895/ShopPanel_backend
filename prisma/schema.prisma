@@ -18,6 +18,7 @@ model User {
   passwordHash String
   fullName     String?
   phone        String?  @unique
+  googleSubject String?  @unique
   role         UserRole @default(OWNER)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -49,6 +50,7 @@ enum OtpPurpose {
   LOGIN
   REGISTER
   RESET
+  GOOGLE_LINK
 }
 
 // ====================================
